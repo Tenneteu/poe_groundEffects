@@ -165,6 +165,7 @@ bool ParseJson(const std::string& text, Settings& out) {
     ReadBool(j, "onlyHostile", s.onlyHostile);
     ReadBool(j, "skipTownHideout", s.skipTownHideout);
     ReadBool(j, "onlyWhenForeground", s.onlyWhenForeground);
+    ReadBool(j, "followHealthBars", s.followHealthBars);
     ReadBool(j, "hideWhenMenuVisible", s.hideWhenMenuVisible);
     ReadBool(j, "fillCircles", s.fillCircles);
     ReadBool(j, "showLabels", s.showLabels);
@@ -254,6 +255,7 @@ std::string ToJson(const Settings& s) {
     j["onlyHostile"] = s.onlyHostile;
     j["skipTownHideout"] = s.skipTownHideout;
     j["onlyWhenForeground"] = s.onlyWhenForeground;
+    j["followHealthBars"] = s.followHealthBars;
     j["hideWhenMenuVisible"] = s.hideWhenMenuVisible;
     j["fillCircles"] = s.fillCircles;
     j["showLabels"] = s.showLabels;

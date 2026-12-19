@@ -19,6 +19,7 @@
 
 #include "Overlay.h"
 #include "Scanner.h"
+#include "PanelVisibility.h"
 #include "Settings.h"
 #include "SettingsUi.h"
 
@@ -28,9 +29,9 @@
 
 // Plugin info: the host checks it before CreatePlugin; the publish tool reads it.
 POEFIXER_PLUGIN_INFO(
-    "GroundEffects",
-    "Ground Effects",
-    "1.0.7",
+    "poe_groundEffects",
+    "Ground Effects (AHB)",
+    "1.0.8",
     "1k4ru5g3, POEFixer",
     "Draws coloured circles on dangerous ground effects (shocked, chilled, ignited ground, caustic clouds and your own rules) at their real size.")
 
@@ -40,7 +41,7 @@ using namespace GroundEffects;
 
 class GroundEffectsPlugin final : public PluginSDK::Plugin {
 public:
-    const char* GetName() const override { return "Ground Effects"; }
+    const char* GetName() const override { return "Ground Effects (AHB)"; }
 
     void OnEnable(bool /*isGameAttached*/) override {
         BindImGui();
@@ -74,6 +75,7 @@ public:
 
         if (m_Settings.onlyWhenForeground && !c.Game.IsForeground()) return;
         if (m_Settings.hideWhenMenuVisible && c.Game.IsMenuVisible()) return;
+        if (HideForPanels(m_Settings.followHealthBars)) return;
         DrawOverlay(c, m_Settings, m_Scanner.Markers(), m_OverlayStats);
     }
 

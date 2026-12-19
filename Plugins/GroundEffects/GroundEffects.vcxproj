@@ -34,14 +34,14 @@
   <ImportGroup Label="ExtensionSettings">
   </ImportGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
-    <OutDir>$(SolutionDir)x64\Release\Plugins\GroundEffects\</OutDir>
+    <OutDir>$(SolutionDir)x64\Release\Plugins\poe_groundEffects\</OutDir>
     <IntDir>$(SolutionDir)x64\Release\obj\Plugins\GroundEffects\</IntDir>
-    <TargetName>GroundEffects</TargetName>
+    <TargetName>poe_groundEffects</TargetName>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Dbg|x64'">
-    <OutDir>$(SolutionDir)x64\Dbg\Plugins\GroundEffects\</OutDir>
+    <OutDir>$(SolutionDir)x64\Dbg\Plugins\poe_groundEffects\</OutDir>
     <IntDir>$(SolutionDir)x64\Dbg\obj\Plugins\GroundEffects\</IntDir>
-    <TargetName>GroundEffects</TargetName>
+    <TargetName>poe_groundEffects</TargetName>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <ClCompile>

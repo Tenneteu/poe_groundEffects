@@ -84,6 +84,8 @@ void DrawSectionVisibility(Settings& s, PanelResult& out) {
         I18n::Tr("visibility_foreground_tip"));
     out.changed |= PluginUi::Check(I18n::Tr("visibility_hide_menu"), "ge_menu", &s.hideWhenMenuVisible,
         I18n::Tr("visibility_hide_menu_tip"));
+    out.changed |= PluginUi::Check("Follow Advanced Health Bars", "ge_ahb", &s.followHealthBars,
+        "Hide circles and labels for panels selected in Advanced Health Bars 0.6.9 or later. Scanning continues.");
     PluginUi::EndCard();
 }
 

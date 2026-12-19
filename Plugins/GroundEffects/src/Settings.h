@@ -39,6 +39,7 @@ struct Settings {
     bool onlyHostile = true;          // Positioned says the effect is not friendly
     bool skipTownHideout = true;
     bool onlyWhenForeground = true;   // only while the game window has focus
+    bool followHealthBars = true;
     bool hideWhenMenuVisible = false; // hide while the POEFixer menu is open
 
     // Display
