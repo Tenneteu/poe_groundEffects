@@ -89,8 +89,7 @@ void DrawSectionVisibility(Settings& s, PanelResult& out) {
     PluginUi::EndCard();
 }
 
-// The rule's name field. A default rule's stored English name is shown in the program
-// language (display only); typing that shown name back stores the English name again.
+// The rule's name field: shows ShownRuleLabel, stores through StoredRuleLabel (Text.h).
 bool RuleLabelField(Rule& r) {
     std::string shown = ShownRuleLabel(r.label);
     if (!PluginUi::InputString("###label", I18n::Tr("rules_name_hint"), shown)) return false;
@@ -325,7 +324,7 @@ void DrawSectionDiagnostics(PanelContext& pc, PanelResult& out) {
 
         if (PluginUi::Check(I18n::Tr("diag_prefilter"), "ge_prefilter", &s.usePathPrefilter, I18n::Tr("diag_prefilter_tip"))) {
             out.changed = true;
-            scanner.Reset();
+            scanner.RequestRescan();
         }
 
         bool discovery = scanner.Discovery();
