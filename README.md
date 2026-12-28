@@ -2,6 +2,8 @@
 
 Fork of [POEFixer/GroundEffects v1.0.8](https://github.com/POEFixer/GroundEffects) by 1k4ru5g3 and POEFixer.
 
+![Simulated demo: coloured circles on dangerous ground, live display settings, and a new rule for one more effect](docs/ground.gif)
+
 Install via **Add from GitHub** using https://github.com/Tenneteu/poe_groundEffects and disable the original Ground Effects to avoid duplicate circles. The fork uses its own settings folder. To reuse custom rules, copy the original config/GroundEffects.json into the fork's config folder while the fork is unloaded.
 
 **Follow Advanced Health Bars** is on by default. Choose panels under **Advanced Health Bars → Panels** with [v0.6.9 or later](https://github.com/Tenneteu/poe_advancedHealthBars). Keep both plugins and Show health bars enabled in the same POEFixer instance. While the panel signal is active, markers and labels disappear and scanning continues. Without the signal the original visibility rules apply. Turn the option off to use those rules alone.
