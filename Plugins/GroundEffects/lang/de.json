@@ -35,6 +35,8 @@
   "rules_name_tip": "Name, der neben dem Kreis angezeigt wird, wenn „{option}“ eingeschaltet ist.",
   "rules_match_hint": "z. B. ShockedGround",
   "rules_match_tip": "Text, nach dem in der Typ-ID, den visuellen Effekten und dem Pfad des Effekts gesucht wird (Groß-/Kleinschreibung egal).\nBeispiel: ShockedGround, IgnitedGround, CausticCloud.",
+  "rules_col_size": "Größe",
+  "rules_size_tip": "Größe des Kreises in Prozent der Größe, die das Spiel für den Effekt angibt.\nFür Frostblasen gibt das Spiel keine Größe an: Ihre ist geschätzt. Strg+Klick, um eine Zahl einzugeben.",
   "rules_up_tip": "Nach oben.\nRegeln werden von oben nach unten geprüft; der erste Treffer gewinnt.",
   "rules_down_tip": "Nach unten.",
   "rules_delete_tip": "Diese Regel löschen.",

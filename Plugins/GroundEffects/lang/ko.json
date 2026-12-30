@@ -35,6 +35,8 @@
   "rules_name_tip": "'{option}' 옵션을 켜면 원 옆에 표시되는 이름입니다.",
   "rules_match_hint": "예: ShockedGround",
   "rules_match_tip": "효과의 유형 ID, 시각 효과, 경로에서 찾을 텍스트입니다 (대소문자 구분 안 함).\n예: ShockedGround, IgnitedGround, CausticCloud.",
+  "rules_col_size": "크기",
+  "rules_size_tip": "원의 크기로, 게임이 알려 주는 효과 크기에 대한 비율입니다.\n빙결 방울은 게임이 크기를 알려 주지 않아 추정값을 사용합니다. Ctrl+클릭으로 숫자를 입력할 수 있습니다.",
   "rules_up_tip": "위로 이동합니다.\n규칙은 위에서부터 차례로 검사하며, 처음 일치하는 규칙이 적용됩니다.",
   "rules_down_tip": "아래로 이동합니다.",
   "rules_delete_tip": "이 규칙을 삭제합니다.",

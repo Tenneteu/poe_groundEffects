@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <unordered_set>
 #include <unordered_map>
 #include <vector>
 
@@ -25,7 +26,7 @@ namespace GroundEffects {
 struct Marker {
     uint32_t    entityId = 0;
     float       x = 0.0f, y = 0.0f, z = 0.0f;
-    float       radius = 40.0f;
+    float       radius = 40.0f;        // without the rule's own size
     float       edgeDistance = 0.0f;   // from the player to the circle's edge at the pass; negative: inside it
     int         rule = -1;       // index into Settings::rules at the rules revision of the pass
     std::string typeId;          // label fallback when the rule has no label
@@ -72,6 +73,14 @@ public:
     const std::vector<Marker>& Markers() const { return m_Markers; }
     const ScanStats& Stats() const { return m_Stats; }
 
+    // The map's "Monsters have x% increased Area of Effect"; the freeze bubbles are marked larger with it.
+    int MonsterAreaPercent() const { return m_MonsterArea; }
+
+    // One line for each kind and size of ground effect met, with the map's modifiers and the game's table row of the
+    // effect: it shows whether the radius the game gives is a fixed one or one that such modifiers change. An empty
+    // path switches it off.
+    void SetSizeLog(const std::filesystem::path& file) { if (m_SizeFile != file) m_SizeFile = file; }
+
     // Discovery (session only).
     void SetDiscovery(bool enabled);
     bool Discovery() const { return m_Discovery; }
@@ -107,6 +116,8 @@ private:
     int  MatchRule(const Known& k) const;
     void AddDiscovery(Known& k);
     void FinishPass(const Settings& s);
+    void ReadAreaMods(const PluginSDK::Context& ctx, Clock::time_point now);
+    void LogSize(const PluginSDK::Context& ctx, const PluginSDK::GroundEffect& ge, const Known& k);
 
     std::unordered_map<uint32_t, Known> m_Known;
     std::vector<PluginSDK::Entity> m_Pending;
@@ -129,6 +140,12 @@ private:
     bool     m_RulesDirty = true;
 
     float m_PassPlayerX = 0.0f, m_PassPlayerY = 0.0f;   // the player where the pass's entity list was taken
+
+    std::vector<PluginSDK::GameService::AreaMod> m_AreaMods;
+    int               m_MonsterArea = 0;
+    Clock::time_point m_NextAreaMods{};
+    std::filesystem::path           m_SizeFile;
+    std::unordered_set<std::string> m_SizesSeen;
 
     ScanStats m_Stats;
     double    m_PassMs = 0.0;

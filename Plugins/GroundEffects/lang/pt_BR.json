@@ -35,6 +35,8 @@
   "rules_name_tip": "Nome exibido ao lado do círculo quando \"{option}\" está ativado.",
   "rules_match_hint": "ex.: ShockedGround",
   "rules_match_tip": "Texto a procurar no ID do tipo, nos visuais e no caminho do efeito (sem diferenciar maiúsculas de minúsculas).\nExemplo: ShockedGround, IgnitedGround, CausticCloud.",
+  "rules_col_size": "Tamanho",
+  "rules_size_tip": "Tamanho do círculo, em porcentagem do tamanho que o jogo informa para o efeito.\nO jogo não informa o tamanho das bolhas de congelamento: o delas é uma estimativa. Ctrl+clique para digitar um número.",
   "rules_up_tip": "Mover para cima.\nAs regras são testadas de cima para baixo; a primeira correspondência vence.",
   "rules_down_tip": "Mover para baixo.",
   "rules_delete_tip": "Excluir esta regra.",

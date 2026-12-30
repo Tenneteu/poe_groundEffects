@@ -3,6 +3,7 @@
 // standalone test in tests/ compiles the same code.
 #pragma once
 
+#include <cmath>
 #include <cstddef>
 #include <string>
 #include <string_view>
@@ -59,6 +60,11 @@ inline bool LooksLikeGroundEffectPath(std::wstring_view path) {
 // They are objects of their own, without a ground effect's data.
 inline bool IsFreezeBubblePath(std::wstring_view path) {
     return ContainsWideNoCase(path, L"timetrap");
+}
+
+// How much wider a circle gets when its area grows by this many percent.
+inline float RadiusFactor(int areaPercent) {
+    return std::sqrt(areaPercent > -90 ? 1.0f + static_cast<float>(areaPercent) / 100.0f : 0.1f);
 }
 
 } // namespace GroundText

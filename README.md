@@ -1,4 +1,4 @@
-# Ground Effects (AHB) v1.2.0
+# Ground Effects (AHB) v1.3.0
 
 Fork of [POEFixer/GroundEffects v1.0.9](https://github.com/POEFixer/GroundEffects) by 1k4ru5g3 and POEFixer.
 
@@ -7,6 +7,8 @@ Fork of [POEFixer/GroundEffects v1.0.9](https://github.com/POEFixer/GroundEffect
 Install via **Add from GitHub** using https://github.com/Tenneteu/poe_groundEffects and disable the original Ground Effects to avoid duplicate circles. The fork uses its own settings folder. To reuse custom rules, copy the original config/GroundEffects.json into the fork's config folder while the fork is unloaded.
 
 **Follow Advanced Health Bars** is on by default. Choose panels under **Advanced Health Bars → Panels** with [v0.6.9 or later](https://github.com/Tenneteu/poe_advancedHealthBars). Keep both plugins and Show health bars enabled in the same POEFixer instance. While the panel signal is active, markers and labels disappear and scanning continues. Without the signal the original visibility rules apply. Turn the option off to use those rules alone.
+
+**Record zone sizes** (Diagnostics, on by default) notes the radius the game gives for each kind of ground effect, with the map's modifiers, in `dumps/sizes.log`. In maps with increased area of effect of monsters the freeze bubbles, whose size is an estimate, are drawn larger; all other circles use the game's own radius.
 
 **Record what freezes me** (Diagnostics, on by default) writes a file to the plugin's `dumps` folder each time the player is frozen, with the debuffs and the entities nearby. It helps to find the names of effects that have no rule yet. The files stay on the PC and only the newest 30 are kept.
 
@@ -49,7 +51,8 @@ and press **+** on its row: a rule for its type id is added at the bottom of the
 - **Hide while the POEFixer menu is open**.
 
 ### Effect rules
-Each rule has an on/off switch, a colour (its transparency is the fill strength), a name and a match text. The
+Each rule has an on/off switch, a colour (its transparency is the fill strength), a name, a match text and a size
+(percent of the size the game gives; freeze bubbles have an estimated one). The
 match text is searched, not case-sensitive, in the effect's type id, visuals and metadata path, for example
 `ShockedGround`, `ChilledGround`, `IgnitedGround`, `CausticCloud`, `TimeTrap` (freeze bubbles). Rules are tried from the top and the first
 enabled match wins; use the arrows to reorder them. **Restore default rules** brings back the five defaults.

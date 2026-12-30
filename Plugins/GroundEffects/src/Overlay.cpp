@@ -61,12 +61,13 @@ void DrawOverlay(const PluginSDK::Context& ctx, const Settings& s, const std::ve
         if (!rule.enabled) continue;
 
         const float z = m.z + s.heightOffset;
+        const float radius = m.radius * static_cast<float>(rule.size) / 100.0f;
         int visible = 0;
         float maxX = -1.0e9f, sumY = 0.0f;
         for (int i = 0; i < segs; ++i) {
             const size_t k = static_cast<size_t>(i);
             float sx = 0.0f, sy = 0.0f;
-            vis[k] = ctx.Render.WorldToScreen(m.x + cosT[k] * m.radius, m.y + sinT[k] * m.radius, z, sx, sy) &&
+            vis[k] = ctx.Render.WorldToScreen(m.x + cosT[k] * radius, m.y + sinT[k] * radius, z, sx, sy) &&
                      std::isfinite(sx) && std::isfinite(sy);
             if (!vis[k]) continue;
             pts[k] = ImVec2(sx, sy);

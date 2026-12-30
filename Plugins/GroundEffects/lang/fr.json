@@ -35,6 +35,8 @@
   "rules_name_tip": "Nom affiché à côté du cercle quand « {option} » est activé.",
   "rules_match_hint": "p. ex. ShockedGround",
   "rules_match_tip": "Texte à chercher dans l'ID de type de l'effet, ses visuels et son chemin (sans tenir compte de la casse).\nExemple : ShockedGround, IgnitedGround, CausticCloud.",
+  "rules_col_size": "Taille",
+  "rules_size_tip": "Taille du cercle, en pourcentage de la taille que le jeu donne pour l'effet.\nLe jeu ne donne pas de taille pour les bulles de gel : la leur est une estimation. Ctrl+clic pour saisir un nombre.",
   "rules_up_tip": "Monter.\nLes règles sont essayées depuis le haut ; la première qui correspond l'emporte.",
   "rules_down_tip": "Descendre.",
   "rules_delete_tip": "Supprimer cette règle.",

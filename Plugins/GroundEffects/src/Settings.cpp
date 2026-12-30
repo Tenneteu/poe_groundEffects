@@ -151,6 +151,7 @@ void Settings::Clamp() {
     for (Rule& r : rules) {
         r.label = Truncate(std::move(r.label), Limits::kMaxLabelLen);
         r.match = Truncate(std::move(r.match), Limits::kMaxMatchLen);
+        r.size = std::clamp(r.size, Limits::kSizeMin, Limits::kSizeMax);
         r.color = Color4{ Clamp01(r.color.r), Clamp01(r.color.g), Clamp01(r.color.b), Clamp01(r.color.a) };
     }
 }
@@ -192,6 +193,7 @@ bool ParseJson(const std::string& text, Settings& out) {
     ReadInt(j, "maxMarkers", s.maxMarkers);
     ReadBool(j, "usePathPrefilter", s.usePathPrefilter);
     ReadBool(j, "recordFreezes", s.recordFreezes);
+    ReadBool(j, "recordSizes", s.recordSizes);
 
     auto rules = j.find("rules");
     if (rules != j.end() && rules->is_array()) {
@@ -203,6 +205,7 @@ bool ParseJson(const std::string& text, Settings& out) {
             ReadString(jr, "label", r.label);
             ReadString(jr, "match", r.match);
             ReadColor(jr, "color", r.color);
+            ReadInt(jr, "size", r.size);
             s.rules.push_back(std::move(r));
             if (s.rules.size() >= Limits::kMaxRules) break;
         }
@@ -289,12 +292,14 @@ std::string ToJson(const Settings& s) {
     j["maxMarkers"] = s.maxMarkers;
     j["usePathPrefilter"] = s.usePathPrefilter;
     j["recordFreezes"] = s.recordFreezes;
+    j["recordSizes"] = s.recordSizes;
     json rules = json::array();
     for (const Rule& r : s.rules) {
         rules.push_back({
             { "enabled", r.enabled },
             { "label", r.label },
             { "match", r.match },
+            { "size", r.size },
             { "color", { r.color.r, r.color.g, r.color.b, r.color.a } },
         });
     }

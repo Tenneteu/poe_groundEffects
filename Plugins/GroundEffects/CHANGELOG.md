@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.0 (AHB fork)
+
+- Every rule has its own size, from 25% to 300%. Your circles stay as they are until you change it.
+- In maps where monsters have increased area of effect, the circles of freeze bubbles grow with it. Their size is an estimate, because the game gives none.
+- The other circles keep using the size the game gives. Whether map modifiers are already in it is not known yet, so the plugin notes these sizes in dumps/sizes.log. Turn it off with "Record zone sizes" under Diagnostics.
+
 ## 1.2.0 (AHB fork)
 
 - Marks the bubbles that freeze you despite "Cannot be Frozen", with a violet circle. They come from monsters and bosses with the Essence of Alacrity. The rule "Freeze Bubble" is added to your existing rules once.

@@ -35,6 +35,8 @@
   "rules_name_tip": "Name shown beside the circle when \"{option}\" is on.",
   "rules_match_hint": "e.g. ShockedGround",
   "rules_match_tip": "Text to look for in the effect's type id, visuals and path (not case-sensitive).\nExample: ShockedGround, IgnitedGround, CausticCloud.",
+  "rules_col_size": "Size",
+  "rules_size_tip": "Size of the circle, in percent of the size the game gives for the effect.\nThe game gives no size for freeze bubbles: theirs is an estimate. Ctrl+click to type a number.",
   "rules_up_tip": "Move up.\nRules are tried from the top; the first match wins.",
   "rules_down_tip": "Move down.",
   "rules_delete_tip": "Delete this rule.",

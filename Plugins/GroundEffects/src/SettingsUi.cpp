@@ -1,6 +1,7 @@
 #include "SettingsUi.h"
 
 #include "Text.h"
+#include "TextMatch.h"
 
 #include "../../../POEFixer/plugin_sdk/PluginUi.h"
 #include "../../../POEFixer/imgui/IconsFontAwesome6.h"
@@ -127,6 +128,11 @@ void DrawRuleRow(Settings& s, size_t i, bool compact, PanelResult& out, int& mov
     if (PluginUi::InputString("###match", I18n::Tr("rules_match_hint"), r.match)) { out.changed = true; out.rulesChanged = true; }
     if (ImGui::IsItemDeactivatedAfterEdit()) Utf8Truncate(r.match, Limits::kMaxMatchLen);
     Tip(I18n::Tr("rules_match_tip"));
+
+    ImGui::TableNextColumn();
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5.0f);
+    out.changed |= ImGui::SliderInt("###size", &r.size, Limits::kSizeMin, Limits::kSizeMax, "%d%%", ImGuiSliderFlags_AlwaysClamp);
+    Tip(I18n::Tr("rules_size_tip"));
     ImGui::EndDisabled();
 
     ImGui::TableNextColumn();
@@ -164,7 +170,7 @@ void DrawSectionRules(Settings& s, PanelResult& out) {
                                       ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_PadOuterX;
         // On a narrow pane the name and the match text share one column, one above the other.
         const bool compact = ImGui::GetContentRegionAvail().x < ImGui::GetFontSize() * 30.0f;
-        if (ImGui::BeginTable("###ge_rules", compact ? 4 : 5, flags)) {
+        if (ImGui::BeginTable("###ge_rules", compact ? 5 : 6, flags)) {
             ImGui::TableSetupColumn(I18n::TrId("rules_col_on"), ImGuiTableColumnFlags_WidthFixed, 0.0f);
             ImGui::TableSetupColumn(I18n::TrId("rules_col_colour"), ImGuiTableColumnFlags_WidthFixed, 0.0f);
             if (compact) {
@@ -173,6 +179,7 @@ void DrawSectionRules(Settings& s, PanelResult& out) {
                 ImGui::TableSetupColumn(I18n::TrId("rules_col_name"), ImGuiTableColumnFlags_WidthStretch, 1.0f);
                 ImGui::TableSetupColumn(I18n::TrId("rules_col_match"), ImGuiTableColumnFlags_WidthStretch, 1.3f);
             }
+            ImGui::TableSetupColumn(I18n::TrId("rules_col_size"), ImGuiTableColumnFlags_WidthFixed, 0.0f);
             ImGui::TableSetupColumn("###actions", ImGuiTableColumnFlags_WidthFixed, actionsW);
             ImGui::TableHeadersRow();
             for (size_t i = 0; i < s.rules.size(); ++i) DrawRuleRow(s, i, compact, out, moveFrom, moveTo, removeAt);
@@ -342,6 +349,13 @@ void DrawSectionDiagnostics(PanelContext& pc, PanelResult& out) {
         if (PluginUi::SubtleButton(clearLabel)) scanner.ClearDiscovery();
         Tip(I18n::Tr("diag_clear_list_tip"));
 
+        if (const int area = scanner.MonsterAreaPercent(); area != 0)
+            PluginUi::Hint(("This map changes the monsters' area of effect by " + std::to_string(area) +
+                            "%: freeze bubbles are drawn at " +
+                            std::to_string(std::lround(GroundText::RadiusFactor(area) * 100.0f)) + "% of their usual width.").c_str());
+        out.changed |= PluginUi::Check("Record zone sizes", "ge_sizes", &s.recordSizes,
+            "Writes the size the game gives for each kind of ground effect, and the map's modifiers, to sizes.log in the "
+            "plugin's dumps folder. It is used to find out whether map modifiers change these sizes. The file stays on this PC.");
         out.changed |= PluginUi::Check("Record what freezes me", "ge_freezes", &s.recordFreezes,
             "Writes a file to the plugin's dumps folder each time you are frozen: your debuffs and what is around you at "
             "that moment. It is used to find the name of the effect, so that it can be marked. The files stay on this PC, "

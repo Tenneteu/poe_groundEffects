@@ -18,6 +18,7 @@ struct Rule {
     bool        enabled = true;
     std::string label;
     std::string match;
+    int         size = 100;           // percent of the effect's own radius
     Color4      color{ 1.0f, 0.15f, 0.10f, 0.45f };
 };
 
@@ -29,6 +30,7 @@ constexpr int   kSegmentsMin = 8,        kSegmentsMax = 48;
 constexpr float kOutlineMin = 1.0f,      kOutlineMax = 8.0f;
 constexpr float kHeightMin = -150.0f,    kHeightMax = 150.0f;
 constexpr float kOpacityMin = 0.1f,      kOpacityMax = 1.0f;
+constexpr int   kSizeMin = 25,           kSizeMax = 300;   // Rule::size
 constexpr size_t kMaxRules = 64;
 constexpr size_t kMaxLabelLen = 95;
 constexpr size_t kMaxMatchLen = 191;
@@ -58,6 +60,7 @@ struct Settings {
 
     // Diagnostics
     bool recordFreezes = true;        // write a file when something freezes the player (FreezeRecorder.h)
+    bool recordSizes = true;          // write the sizes the game gives for ground effects (Scanner::SetSizeLog)
 
     std::vector<Rule> rules;
 

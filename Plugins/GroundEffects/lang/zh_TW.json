@@ -35,6 +35,8 @@
   "rules_name_tip": "「{option}」開啟時，顯示在圓圈旁的名稱。",
   "rules_match_hint": "例如 ShockedGround",
   "rules_match_tip": "要在效果的類型 ID、視覺特效與路徑中尋找的文字（不分大小寫）。\n範例：ShockedGround、IgnitedGround、CausticCloud。",
+  "rules_col_size": "大小",
+  "rules_size_tip": "圓圈的大小，以遊戲提供的效果大小的百分比表示。\n遊戲不提供冰凍氣泡的大小，因此使用估計值。按住 Ctrl 並點擊可輸入數字。",
   "rules_up_tip": "上移。\n規則由上而下依序比對；第一個符合的規則生效。",
   "rules_down_tip": "下移。",
   "rules_delete_tip": "刪除此規則。",

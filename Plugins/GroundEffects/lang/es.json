@@ -35,6 +35,8 @@
   "rules_name_tip": "Nombre que se muestra junto al círculo cuando «{option}» está activado.",
   "rules_match_hint": "p. ej. ShockedGround",
   "rules_match_tip": "Texto que se busca en el ID de tipo, los efectos visuales y la ruta del efecto (no distingue mayúsculas de minúsculas).\nEjemplo: ShockedGround, IgnitedGround, CausticCloud.",
+  "rules_col_size": "Tamaño",
+  "rules_size_tip": "Tamaño del círculo, en porcentaje del tamaño que el juego da para el efecto.\nEl juego no da ningún tamaño para las burbujas congelantes: el suyo es una estimación. Ctrl+clic para escribir un número.",
   "rules_up_tip": "Subir.\nLas reglas se prueban de arriba abajo; gana la primera coincidencia.",
   "rules_down_tip": "Bajar.",
   "rules_delete_tip": "Eliminar esta regla.",

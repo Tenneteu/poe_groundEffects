@@ -21,6 +21,9 @@ constexpr float  kFreezeBubbleRadius = 115.0f;
 constexpr float  kMinRadius = 4.0f;
 constexpr float  kMaxRadius = 500.0f;
 constexpr size_t kMaxDiscoveryRows = 200;
+constexpr size_t kMaxSizeLines = 200;             // of the size log, in one session
+constexpr uintmax_t kMaxSizeFile = 1u << 20;
+constexpr auto   kAreaModsEvery = std::chrono::seconds(2);
 constexpr int    kMaxReadAttempts = 5;   // attempts while an effect's component or side is not readable yet
 
 std::string WideToUtf8(const std::wstring& ws) {
@@ -183,6 +186,7 @@ void Scanner::BeginPass(const PluginSDK::Context& ctx, const Settings& s, Clock:
         m_AreaCounter = snap.AreaChangeCounter;
         m_HaveArea = true;
     }
+    ReadAreaMods(ctx, now);
     if (s.skipTownHideout && (snap.IsTown || snap.IsHideout)) {
         m_Markers.clear();
         return;
@@ -246,6 +250,7 @@ void Scanner::ReadKnown(const PluginSDK::Context& ctx, const PluginSDK::Entity& 
         // Its side decides whether it is marked, so a failed read is not the answer yet.
         k.readDue = !p.Valid && k.readAttempts < kMaxReadAttempts;
     }
+    if (!m_SizeFile.empty() && !k.readDue) LogSize(ctx, ge, k);
 
     std::string search;
     search.reserve(k.typeId.size() + k.endEffect.size() + k.buffVisual1.size() + k.buffVisual2.size() +
@@ -257,6 +262,39 @@ void Scanner::ReadKnown(const PluginSDK::Context& ctx, const PluginSDK::Entity& 
         search += ' ';
     }
     k.searchLower = GroundText::ToLower(search);
+}
+
+// The list may be empty right after a loading screen, so it is read again now and then.
+void Scanner::ReadAreaMods(const PluginSDK::Context& ctx, Clock::time_point now) {
+    if (now < m_NextAreaMods) return;
+    m_NextAreaMods = now + kAreaModsEvery;
+    m_AreaMods = ctx.Game.GetAreaMods();
+    m_MonsterArea = 0;
+    for (const auto& mod : m_AreaMods)
+        if (mod.statId == "map_monsters_area_of_effect_+%") m_MonsterArea += mod.value;
+}
+
+void Scanner::LogSize(const PluginSDK::Context& ctx, const PluginSDK::GroundEffect& ge, const Known& k) {
+    char number[48];
+    std::snprintf(number, sizeof(number), "%.3f", ge.Radius);
+    const std::string key = k.typeId + '|' + number + '|' + std::to_string(m_MonsterArea) + '|' + k.aoFile;
+    if (m_SizesSeen.size() >= kMaxSizeLines || !m_SizesSeen.insert(key).second) return;
+    std::error_code ec;
+    const uintmax_t size = std::filesystem::file_size(m_SizeFile, ec);
+    if (!ec && size > kMaxSizeFile) return;
+
+    std::string line = "type=" + k.typeId + " | radius=" + number + " | friendly=" +
+                       (k.positionedValid ? (k.friendly ? "yes" : "no") : "unknown") + " | model=" + k.aoFile + " | row=";
+    unsigned char row[224] = {};
+    if (ge.GroundEffectsRowAddr != 0 && ctx.Memory.Read(ge.GroundEffectsRowAddr, row, sizeof(row))) {
+        for (const unsigned char b : row) {
+            std::snprintf(number, sizeof(number), "%02x", b);
+            line += number;
+        }
+    }
+    line += " | map=";
+    for (const auto& mod : m_AreaMods) line += mod.statId + ':' + std::to_string(mod.value) + ' ';
+    AppendToFile(m_SizeFile, line + "\r\n");
 }
 
 void Scanner::Process(const PluginSDK::Context& ctx, const Settings& s, const PluginSDK::Entity& e) {
@@ -289,8 +327,11 @@ void Scanner::Process(const PluginSDK::Context& ctx, const Settings& s, const Pl
     m.y = e.WorldY;
     m.z = e.WorldZ;
     m.radius = k.radius;
+    // Their size is an estimate anyway, so it follows the map. The radius of a real ground effect is the game's own.
+    if (k.freezeBubble) m.radius *= GroundText::RadiusFactor(m_MonsterArea);
     const float dx = e.WorldX - m_PassPlayerX, dy = e.WorldY - m_PassPlayerY;
-    const float edge = std::sqrt(dx * dx + dy * dy) - k.radius;
+    const float edge = std::sqrt(dx * dx + dy * dy) -
+                       m.radius * static_cast<float>(s.rules[static_cast<size_t>(k.rule)].size) / 100.0f;
     m.edgeDistance = std::isfinite(edge) ? edge : std::numeric_limits<float>::max();
     m.rule = k.rule;
     m.typeId = k.typeId;

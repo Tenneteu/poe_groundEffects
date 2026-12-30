@@ -60,6 +60,37 @@ void testBubble() {
     assert(m.entityId==2 && m.radius>112 && m.typeId=="SpeedEssenceTimeTrap" && s.rules[static_cast<size_t>(m.rule)].label==kFreezeBubbleLabel);
 }
 
+// The map's area of effect makes the bubbles wider, not the ground effects, whose radius is the game's.
+void testSizes(const std::filesystem::path& dir) {
+    HostAbi h=mock::host();
+    h.game.get_snapshot=[](SnapshotAbi* s) { *s={}; s->is_attached=1; s->game_state=PSDK_GAME_STATE_IN_GAME; };
+    h.entities.enumerate=[](auto cb,void* u) {
+        for(uint32_t i=2;i<4;i++) { EntityInfoAbi e; ComponentAddressesAbi c; mock::fill(i,&e,&c); e.world_x=300;
+            if(i==3) e.path_addr=reinterpret_cast<uintptr_t>(L"Metadata/X/SpeedEssenceTimeTrap"); cb(&e,&c,u); }
+    };
+    h.enumerate_area_mods_ex=[](PsdkAreaModExVisitorFn cb,void* u) { AreaModAbi m{}; m.value=44; m.text=""; m.stat_id="map_monsters_area_of_effect_+%"; cb(&m,u); };
+    PluginSDK::Context c;
+    c.Game.Init(&h.game,&h); c.Components.Init(&h.components,&h); c.Memory.Init(&h.memory,&h);
+    Settings s=DefaultSettings();
+    s.onlyHostile=false;
+    s.rules.push_back({true,"","TestBubble"});
+    Scanner scan;
+    scan.SetSizeLog(dir/"dumps"/"sizes.log");
+    scan.Tick(c,s,Scanner::Clock::now());
+    assert(scan.MonsterAreaPercent()==44 && scan.Markers().size()==2);
+    for(const Marker& m:scan.Markers()) {
+        const float expected=m.entityId==2?190.0f:115.0f*1.2f;
+        assert(std::fabs(m.radius-expected)<0.01f && std::fabs(m.edgeDistance-(300-expected))<0.01f);
+    }
+    for(Rule& r:s.rules) r.size=200;                                    // the rule's size comes on top
+    scan.RequestRescan(); scan.Tick(c,s,Scanner::Clock::now());
+    for(const Marker& m:scan.Markers()) assert(std::fabs(m.edgeDistance-(300-2*m.radius))<0.01f);
+    std::string text;
+    assert(AtomicFile::ReadAll(dir/"dumps"/"sizes.log",text));
+    assert(text.find("type=TestBubble | radius=190.000")==0 && text.find("map_monsters_area_of_effect_+%:44")!=std::string::npos);
+    assert(std::count(text.begin(),text.end(),'\n')==1);                // once per kind and size
+}
+
 void testRecorder(const std::filesystem::path& dir) {
     assert(IsFreezeDebuff("Sanctum_frozen") && IsFreezeDebuff("frozen") && IsFreezeDebuff("time_stop_debuff"));
     assert(!IsFreezeDebuff("was_just_frozen") && !IsFreezeDebuff("have_been_frozen_recently") && !IsFreezeDebuff("chilled"));
@@ -109,6 +140,11 @@ int main() {
     assert(ParseJson(ToJson(loaded),again) && again.rules.size()==1);
     assert(ParseJson(R"({"version":1,"rules":[{"label":"Mine","match":"SpeedEssenceTimeTrap"}]})",again) && again.rules.size()==1);
 
+    // A rule's size is kept, is 100% where an older file has none, and stays in its range.
+    s.rules[0].size=150;
+    assert(ParseJson(ToJson(s),again) && again.rules[0].size==150 && again.rules[1].size==100);
+    assert(ParseJson(R"({"rules":[{"match":"X"},{"match":"Y","size":9999}]})",again) && again.rules[0].size==100 && again.rules[1].size==Limits::kSizeMax);
+
     // Settings survive a save and a load, and an existing file is replaced.
     const auto dir=std::filesystem::temp_directory_path()/(L"poe_groundEffects_test_"+std::to_wstring(GetCurrentProcessId()));
     assert(Load(dir,loaded)==LoadSource::Defaults && loaded.followHealthBars);
@@ -127,5 +163,6 @@ int main() {
     assert(Load(dir,loaded)==LoadSource::Json && ToJson(loaded)==ToJson(s));
     testRecorder(dir);
     testBubble();
+    testSizes(dir);
     std::filesystem::remove_all(dir);
 }

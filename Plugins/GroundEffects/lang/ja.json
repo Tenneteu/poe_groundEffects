@@ -35,6 +35,8 @@
   "rules_name_tip": "「{option}」がオンのとき、円のそばに表示される名前。",
   "rules_match_hint": "例: ShockedGround",
   "rules_match_tip": "エフェクトのタイプID、ビジュアル、パスの中から探すテキスト（大文字と小文字は区別しません）。\n例: ShockedGround、IgnitedGround、CausticCloud。",
+  "rules_col_size": "サイズ",
+  "rules_size_tip": "円のサイズ。ゲームが示す効果のサイズに対する割合です。\n凍結バブルのサイズはゲームから取得できないため推定値です。Ctrl+クリックで数値を入力できます。",
   "rules_up_tip": "上へ移動。\nルールは上から順に判定され、最初に一致したものが適用されます。",
   "rules_down_tip": "下へ移動。",
   "rules_delete_tip": "このルールを削除します。",

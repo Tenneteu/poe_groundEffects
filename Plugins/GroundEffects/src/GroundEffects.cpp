@@ -33,7 +33,7 @@
 POEFIXER_PLUGIN_INFO(
     "poe_groundEffects",
     "Ground Effects (AHB)",
-    "1.2.0",
+    "1.3.0",
     "1k4ru5g3, POEFixer",
     "Draws coloured circles on dangerous ground effects (shocked, chilled, ignited ground, caustic clouds and your own rules) at their real size.")
 
@@ -82,8 +82,10 @@ public:
         }
         // Keep scanning while hidden so the circles are current the moment they show again.
         const auto now = std::chrono::steady_clock::now();
+        const std::filesystem::path dir =
+            m_Settings.recordFreezes || m_Settings.recordSizes ? DirectoryPath() : std::filesystem::path();
+        m_Scanner.SetSizeLog(m_Settings.recordSizes && !dir.empty() ? dir / L"dumps" / L"sizes.log" : std::filesystem::path());
         m_Scanner.Tick(c, m_Settings, now);
-        const std::filesystem::path dir = m_Settings.recordFreezes ? DirectoryPath() : std::filesystem::path();
         m_Recorder.Tick(c, m_Settings.recordFreezes, dir.empty() ? dir : dir / L"dumps", now);
 
         const bool hidden = (m_Settings.onlyWhenForeground && !c.Game.IsForeground()) ||
