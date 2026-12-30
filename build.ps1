@@ -7,7 +7,7 @@ if ($LASTEXITCODE) {throw 'Build failed'}
 $src='Plugins\GroundEffects'
 $dest='x64\Release\Plugins\poe_groundEffects'
 $dev="$vs\Common7\Tools\VsDevCmd.bat"
-& cmd.exe /d /c "call `"$dev`" -arch=x64 -no_logo && cl /nologo /std:c++20 /utf-8 /EHsc /I$src\lib /Fo:x64\ /Fe:x64\Test.exe Test.cpp $src\src\Settings.cpp"
+& cmd.exe /d /c "call `"$dev`" -arch=x64 -no_logo && cl /nologo /std:c++20 /utf-8 /EHsc /I$src\lib /IPOEFixer /bigobj /DNOMINMAX /Fo:x64\ /Fe:x64\Test.exe Test.cpp $src\src\Settings.cpp $src\src\FreezeRecorder.cpp"
 if ($LASTEXITCODE) {throw 'Test compilation failed'}
 & .\x64\Test.exe
 if ($LASTEXITCODE) {throw 'Test failed'}

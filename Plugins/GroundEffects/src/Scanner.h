@@ -14,6 +14,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -60,6 +61,11 @@ public:
     void OnRulesChanged();
     // Start a new pass on the next Tick even if the interval has not elapsed.
     void RequestRescan() { m_ForceScan = true; }
+
+    // Gets the entity list of every pass (Renderable entities only) before it is walked.
+    using PassObserver = std::function<void(const PluginSDK::Context&, const std::vector<PluginSDK::Entity>&, float playerX,
+                                            float playerY, Clock::time_point)>;
+    void SetPassObserver(PassObserver observer) { m_Observer = std::move(observer); }
 
     void Tick(const PluginSDK::Context& ctx, const Settings& s, Clock::time_point now);
 
@@ -110,6 +116,7 @@ private:
     uint64_t m_AreaCounter = 0;
     bool   m_HaveArea = false;
     Clock::time_point m_NextScan{};
+    PassObserver m_Observer;
 
     std::vector<Marker> m_Markers;
     std::vector<Marker> m_Building;

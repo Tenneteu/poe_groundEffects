@@ -602,7 +602,7 @@ struct Mods {
 };
 
 struct Stats {
-    int  CurrentWeaponIndex = 0;
+    int  CurrentWeaponIndex = 0;   // 0-based: see ActiveWeaponSet
     bool IsShapeshifted = false;
     bool Valid = false;
 
@@ -612,6 +612,12 @@ struct Stats {
         s.IsShapeshifted     = a.is_shapeshifted != 0;
         s.Valid              = a.valid != 0;
         return s;
+    }
+
+    // The weapon set in use, as the game numbers them: 1, 2 or 3; 0 = not known. Set 1 is worn in the inventories 3
+    // and 4, set 2 in 15 and 16. The game also changes the set by itself, for a skill bound to the other one.
+    int ActiveWeaponSet() const {
+        return Valid && CurrentWeaponIndex >= 0 && CurrentWeaponIndex <= 2 ? CurrentWeaponIndex + 1 : 0;
     }
 };
 
@@ -788,6 +794,11 @@ struct Mod {
     float Value0 = 0.f;
     float Value1 = 0.f;
     ModKind Kind = ModKind::Implicit;
+    // Every rolled value (at most 8) and the stat keys, StatKeys[i] that of Values[i], from
+    // InventoryService::ReadItemMods on a host that has them (HasAllModValues, desktop 438+); empty otherwise. StatKeys
+    // can be shorter than Values: the host finds the keys of a mod's first four stats only.
+    std::vector<int32_t>     Values;
+    std::vector<std::string> StatKeys;
 
     static Mod FromAbi(const ModAbi& a, ModKind kind, const HostAbi* abi) {
         Mod m;
@@ -800,6 +811,27 @@ struct Mod {
         m.AffixName      = FetchString(a.affix_name_addr, abi);
         m.Id             = FetchString(a.id_addr, abi);
         m.Hash32         = a.hash32;
+        return m;
+    }
+
+    // The same mod with all its values. The fields an older host gives read as they do there: a mod without a stat
+    // key has its Id as Name and StatKey.
+    static Mod FromAbi(const ItemModExAbi& a) {
+        Mod m;
+        const auto text = [](const char* s) { return s ? std::string(s) : std::string(); };
+        const auto count = [](int32_t n) { return static_cast<size_t>(n < 0 ? 0 : (n > 8 ? 8 : n)); };
+        static_assert(sizeof(a.values) / sizeof(a.values[0]) == 8 && sizeof(a.stat_keys) / sizeof(a.stat_keys[0]) == 8);
+        m.GenerationType = a.generation_type;
+        m.Hash32         = a.hash32;
+        m.Kind           = static_cast<ModKind>(a.kind);
+        m.Id             = text(a.id);
+        m.AffixName      = text(a.affix_name);
+        m.Values.assign(a.values, a.values + count(a.value_count));
+        for (size_t i = 0; i < count(a.stat_key_count); ++i) m.StatKeys.push_back(text(a.stat_keys[i]));
+        if (m.Values.size() > 0) m.Value0 = static_cast<float>(m.Values[0]);
+        if (m.Values.size() > 1) m.Value1 = static_cast<float>(m.Values[1]);
+        m.Name    = m.StatKeys.empty() ? m.Id : m.StatKeys.front();
+        m.StatKey = m.Name;
         return m;
     }
 };
@@ -822,6 +854,17 @@ struct ItemMods {
     std::vector<Mod> HellscapeMods;
     std::vector<Mod> CrucibleMods;
     bool Valid = false;
+
+    void Add(Mod mod) {   // to the list of its Kind
+        switch (mod.Kind) {
+            case ModKind::Implicit:  ImplicitMods.push_back(std::move(mod));  break;
+            case ModKind::Explicit:  ExplicitMods.push_back(std::move(mod));  break;
+            case ModKind::Enchant:   EnchantMods.push_back(std::move(mod));   break;
+            case ModKind::Hellscape: HellscapeMods.push_back(std::move(mod)); break;
+            case ModKind::Crucible:  CrucibleMods.push_back(std::move(mod));  break;
+            default: break;
+        }
+    }
 };
 
 // One monster modifier (ComponentsService::EnumerateMonsterMods). Match on Id (most stable),
@@ -1083,6 +1126,13 @@ enum class UiMatchKind : int32_t {
     ControlName       = PSDK_UI_MATCH_CONTROL_NAME,         // control name == text
     ControlNamePrefix = PSDK_UI_MATCH_CONTROL_NAME_PREFIX,  // control name starts with text
     StringId          = PSDK_UI_MATCH_STRING_ID,            // localized display text == text
+};
+
+// What the game's tooltip belongs to (UiService::ReadGameTooltip, PSDK_TOOLTIP_*).
+enum class TooltipKind : int32_t {
+    Other   = PSDK_TOOLTIP_OTHER,     // a skill's support socket, a buff, a button: Element only
+    Item    = PSDK_TOOLTIP_ITEM,      // ItemEntity
+    Passive = PSDK_TOOLTIP_PASSIVE,   // PassiveId, PassiveName
 };
 
 // OverlayService::SetEntityScanFlags bits (PSDK_SCAN_*), OR-combined.
@@ -1347,6 +1397,17 @@ inline bool IsMerchantTabInventoryId(int inventoryId) {
            inventoryId < PSDK_INVENTORY_ID_MERCHANT_TAB_FIRST + PSDK_INVENTORY_ID_MERCHANT_TAB_COUNT;
 }
 
+// The character's own equipment, by the inventory ids of the current game: body armour 2, weapon set 1 in 3 and 4,
+// helmet 5, amulet 6, rings 7 and 8, gloves 9, boots 10, belt 11, flasks and charms 12, weapon set 2 in 15 and 16, the
+// jewels in the passive tree 24. Scan(-1) never reads their items unless they are asked for by id
+// (InventoryService::ScanEquipment).
+inline constexpr int kEquipmentInventoryIds[] = { 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 16, 24 };
+inline constexpr bool IsEquipmentInventoryId(int inventoryId) {
+    for (const int id : kEquipmentInventoryIds)
+        if (id == inventoryId) return true;
+    return false;
+}
+
 // Per-entity component addresses (0 = absent). Pass a non-zero member to the
 // matching ComponentsService::Read* call; HasX() are convenience checks.
 struct ComponentAddresses {
@@ -1560,6 +1621,44 @@ inline Snapshot Snapshot::FromAbi(const SnapshotAbi& a, const HostAbi* abi,
     return s;
 }
 
+// One passive the character has (GameService::ReadCharacterBuild).
+struct CharacterPassive {
+    int  Id = 0;               // PassiveSkills.dat graph id: Path of Building's node id
+    int  WeaponSet = 0;        // 0: both sets; 1-3: taken with the points of that weapon set
+    int  ChoiceId = 0;         // the option picked on it (an attribute, an ascendancy choice, a quest reward), a
+                               // graph id too; 0 = none
+    bool IsJewelSocket = false;
+    bool IsGranted = false;    // given by an item (an anoint, a jewel), not taken with a point
+
+    // Reads a field only when the host's struct holds it whole (its size_bytes).
+    static CharacterPassive FromAbi(const CharacterPassiveAbi& a) {
+        CharacterPassive p;
+        const size_t hostBytes = a.size_bytes;
+        if (hostBytes >= offsetof(CharacterPassiveAbi, id) + sizeof(a.id)) p.Id = a.id;
+        if (hostBytes >= offsetof(CharacterPassiveAbi, weapon_set) + sizeof(a.weapon_set)) p.WeaponSet = a.weapon_set;
+        if (hostBytes >= offsetof(CharacterPassiveAbi, choice_id) + sizeof(a.choice_id)) p.ChoiceId = a.choice_id;
+        if (hostBytes >= offsetof(CharacterPassiveAbi, flags) + sizeof(a.flags)) {
+            p.IsJewelSocket = (a.flags & PSDK_PASSIVE_JEWEL_SOCKET) != 0;
+            p.IsGranted     = (a.flags & PSDK_PASSIVE_GRANTED) != 0;
+        }
+        return p;
+    }
+};
+
+// The character's class, ascendancy, level and passives. Supported == false on a host older than this call.
+// Status: n >= 0 passives (0: a character without any); -1 no character in game, or unreadable at this
+// moment (also the value on an older host); -2 the host cannot read game memory now: ask again later.
+struct CharacterBuild {
+    bool Supported = false;
+    int  Status = -1;
+    int  ClassId = -1;         // Characters.dat IntegerId: 0 Marauder, 1 Witch, 2 Ranger, 3 Duelist, 4 Shadow,
+                               // 5 Templar, 6 Warrior, 7 Sorceress, 8 Huntress, 9 Mercenary, 10 Monk, 11 Druid
+    int  AscendancyId = 0;     // the ascendancy's number within the class (Ascendancy.dat ClassNo), 0 = none;
+                               // Witch: 3 = Lich, 6 = Abyssal Lich
+    int  Level = 0;
+    std::vector<CharacterPassive> Passives;   // by Id
+};
+
 struct ScreenSize {
     float Width = 0;
     float Height = 0;
@@ -1738,10 +1837,44 @@ public:
 
     // True while host automation drives the game's input (crafting, which also
     // suppresses plugin inventory scans; memory-mode trade and Manual Buy; the
-    // auto-stash trip; trade recovery; the lobby auto-login): a plugin that drives
-    // input should hold still. False on a host older than this call.
+    // auto-stash trip; trade recovery; the lobby auto-login; the Currency Exchange in
+    // Memory mode, only during each click or key of an order): a plugin that drives
+    // input should hold still, and during a run of the exchange (Exchange.GetStatus())
+    // for as long as it can: every input of yours makes the run wait ten seconds.
+    // False on a host older than this call.
     bool IsHostAutomationActive() const {
         return HasHostAutomationFlag() && m_host->get_host_automation_active() != 0;
+    }
+
+    // Desktop 438+: the character's class and passives, read from the game on each call.
+
+    bool HasCharacterBuild() const {
+        return m_host && m_host->size_bytes >= offsetof(HostAbi, enumerate_character_passives) +
+                   sizeof(m_host->enumerate_character_passives) && m_host->enumerate_character_passives;
+    }
+
+    // The passives the character has now, whether the tree is open or not (see CharacterBuild). Ask about twice
+    // a second, not every frame. Two things are not in the list: the class's start, and the expansion passives
+    // the game allocates by itself.
+    CharacterBuild ReadCharacterBuild() const {
+        CharacterBuild result;
+        if (!HasCharacterBuild()) return result;
+        result.Supported = true;
+        CharacterBuildAbi build{};
+        build.size_bytes = static_cast<uint32_t>(sizeof(build));
+        result.Status = m_host->enumerate_character_passives(&build,
+            [](const CharacterPassiveAbi* p, void* ud) -> int32_t {
+                if (p) static_cast<std::vector<CharacterPassive>*>(ud)->push_back(CharacterPassive::FromAbi(*p));
+                return 1;
+            }, &result.Passives);
+        if (result.Status < 0) {
+            result.Passives.clear();
+            return result;
+        }
+        result.ClassId      = build.class_id;
+        result.AscendancyId = build.ascendancy_id;
+        result.Level        = build.level;
+        return result;
     }
 };
 
@@ -2288,6 +2421,67 @@ struct UnveilOptionList {
     std::vector<UnveilOption> Options;
 };
 
+// What stands in one socket of an item (InventoryService::ReadItemDetails): a rune, a soul core or a jewel; in a skill
+// gem's socket a support gem or another skill gem.
+struct SocketedItem {
+    int         Socket = 0;   // 0-based; empty sockets are left out
+    uintptr_t   Entity = 0;   // its own entity: ReadItemDetails and ReadItemMods take it
+    std::string Path;         // its metadata path; compare case-insensitively
+    std::string Name;         // its base type in the game's language, UTF-8
+
+    static SocketedItem FromAbi(const SocketedItemAbi& a) {
+        SocketedItem s;
+        s.Socket = a.socket;
+        s.Entity = a.entity;
+        s.Path   = a.path ? a.path : "";
+        s.Name   = a.name ? a.name : "";
+        return s;
+    }
+};
+
+// An item's quality, sockets and gem level. Supported == false on a host older than this call. Status: 1 read whole;
+// -1 unreadable (no item at the address, or the game is updating it; also the value on an older host); -2 the host
+// cannot read game memory now: ask again later. The other fields are filled only with Status 1.
+struct ItemDetails {
+    bool Supported = false;
+    int  Status = -1;
+    bool HasQuality = false;   // the item states a quality of its own (0 % included). Amulets, rings and belts do not:
+                               // theirs is not known, which is not 0 %
+    int  Quality = -1;         // percent; -1 without HasQuality
+    bool HasSockets = false;   // the item can have sockets (SocketCount may be 0)
+    int  SocketCount = 0;      // empty sockets included
+    int  GemLevel = 0;         // a gem's own level (1-40), without what gear and passives add; 0 = no gem; -1 = a gem
+                               // whose level is not known
+    std::vector<SocketedItem> Socketed;   // the filled sockets, in socket order
+};
+
+// A gem and what stands in its sockets.
+struct GemInfo {
+    uintptr_t   Entity = 0;        // changes whenever the game re-sends the gem
+    std::string Path;              // metadata path; compare case-insensitively
+    std::string Name;              // in the game's language, UTF-8
+    int         Level = -1;        // the gem's own level (1-40), without what gear and passives add; -1 = not known
+    int         Quality = -1;      // percent; -1 = not known
+    int         SocketCount = 0;   // empty sockets included
+    int         Socket = -1;       // the socket it stands in; -1 for a gem that is not in another one
+    std::vector<GemInfo> Sockets;  // its supports; or a skill gem, with supports of its own
+};
+
+// One of the character's skill gems (InventoryService::ReadSkillGems).
+struct SkillGem : GemInfo {
+    bool Ascendancy = false;   // a skill of the ascendancy, not a gem the player put in
+    int  Slot = 0;             // its place among those, 0-based
+};
+
+// Supported == false on a host older than this call. Status: n >= 0 gems (Gems holds them, the ascendancy's last);
+// -1 unreadable now, or no character in the game (also the value on an older host); -2 the host cannot read game memory
+// now. Never a part of the gems: with a negative Status the list is empty, ask again later.
+struct SkillGemList {
+    bool Supported = false;
+    int  Status = -1;
+    std::vector<SkillGem> Gems;
+};
+
 // Inventories, their items, and item-detail lookups. Reached as ctx()->Inventory.
 class InventoryService {
     const InventoryServiceAbi* m_abi = nullptr;
@@ -2309,6 +2503,15 @@ public:
     // replace each other (those keep one pending scan request).
     void ScanMerchantTabs() const {
         Scan(PSDK_INVENTORY_ID_MERCHANT_TAB_FIRST);
+        Scan(-1);
+    }
+
+    // Asks for the items of everything the character wears (kEquipmentInventoryIds): each id, then a full scan, which
+    // reads them all in one pass. A frame or two later take each one with ReadSnapshot. Every call costs the host a
+    // walk of the game's UI: once a second at most, and better only when something changed. A host before desktop 426
+    // keeps one pending request and reads no gear for this call: there Scan one id and read it before the next.
+    void ScanEquipment() const {
+        for (const int id : kEquipmentInventoryIds) Scan(id);
         Scan(-1);
     }
 
@@ -2418,6 +2621,14 @@ public:
         });
     }
 
+    // Whether ReadItemMods fills Mod::Values and Mod::StatKeys (desktop 438+).
+    bool HasAllModValues() const {
+        return m_host &&
+               m_host->size_bytes >= offsetof(HostAbi, enumerate_item_mods_ex) +
+                   sizeof(m_host->enumerate_item_mods_ex) &&
+               m_host->enumerate_item_mods_ex;
+    }
+
     ItemMods ReadItemMods(uintptr_t entityAddr) const {
         ItemMods im{};
         if (!m_abi || !m_abi->read_item_mods_summary) return im;
@@ -2435,32 +2646,22 @@ public:
         im.IsSynthesised   = s.is_synthesised != 0;
         im.Valid           = s.valid != 0;
 
-        if (m_abi->enumerate_item_mods_by_entity) {
+        if (HasAllModValues()) {
+            m_host->enumerate_item_mods_ex(entityAddr,
+                [](const ItemModExAbi* mod, void* ud) -> int32_t {
+                    // Every host with this call fills the struct at least up to stat_keys. Copy the strings now: they
+                    // are valid during this callback only.
+                    constexpr size_t kFilled = offsetof(ItemModExAbi, stat_keys) + sizeof(ItemModExAbi::stat_keys);
+                    if (mod && mod->size_bytes >= kFilled) static_cast<ItemMods*>(ud)->Add(Mod::FromAbi(*mod));
+                    return 1;
+                }, &im);
+        } else if (m_abi->enumerate_item_mods_by_entity) {
             struct Ctx { ItemMods* out; const HostAbi* host; };
             Ctx c{ &im, m_host };
             m_abi->enumerate_item_mods_by_entity(entityAddr,
                 [](const ModAbi* mod, PsdkModKind kind, void* ud) -> int32_t {
                     auto* p = static_cast<Ctx*>(ud);
-                    Mod m = Mod::FromAbi(*mod, static_cast<ModKind>(kind), p->host);
-                    switch (kind) {
-                        case PSDK_MOD_KIND_IMPLICIT:
-                            p->out->ImplicitMods.push_back(std::move(m));
-                            break;
-                        case PSDK_MOD_KIND_EXPLICIT:
-                            p->out->ExplicitMods.push_back(std::move(m));
-                            break;
-                        case PSDK_MOD_KIND_ENCHANT:
-                            p->out->EnchantMods.push_back(std::move(m));
-                            break;
-                        case PSDK_MOD_KIND_HELLSCAPE:
-                            p->out->HellscapeMods.push_back(std::move(m));
-                            break;
-                        case PSDK_MOD_KIND_CRUCIBLE:
-                            p->out->CrucibleMods.push_back(std::move(m));
-                            break;
-                        default:
-                            break;
-                    }
+                    p->out->Add(Mod::FromAbi(*mod, static_cast<ModKind>(kind), p->host));
                     return 1;
                 },
                 &c);
@@ -2653,7 +2854,106 @@ public:
         return result;
     }
 
+    // Desktop 438+: quality, sockets and skill gems, read from the game on each call.
+
+    bool HasItemDetails() const {
+        return m_host && m_host->size_bytes >= offsetof(HostAbi, read_item_details) + sizeof(m_host->read_item_details) &&
+               m_host->read_item_details;
+    }
+
+    // The item's quality, its sockets with what stands in them, and a gem's level (see ItemDetails). `item` as in
+    // ReadItemListing: an Address read in the last second.
+    ItemDetails ReadItemDetails(uintptr_t item) const {
+        ItemDetails result;
+        if (!HasItemDetails()) return result;
+        result.Supported = true;
+        ItemDetailsAbi abi{};
+        abi.size_bytes = static_cast<uint32_t>(sizeof(ItemDetailsAbi));
+        std::vector<SocketedItem> socketed;
+        const int32_t status = m_host->read_item_details(item, &abi,
+            [](const SocketedItemAbi* s, void* ud) -> int32_t {
+                // Copy the strings now: they are valid during this callback only.
+                if (s) static_cast<std::vector<SocketedItem>*>(ud)->push_back(SocketedItem::FromAbi(*s));
+                return 1;
+            }, &socketed);
+        // The host answers 1 for a walk that a fault cut short too: fewer items than it counted are no whole answer.
+        const bool whole = status == 1 && socketed.size() == static_cast<size_t>(abi.socketed_count);
+        result.Status = whole ? 1 : (status == -2 ? -2 : -1);
+        if (!whole) return result;
+        result.HasQuality  = (abi.flags & PSDK_ITEM_HAS_QUALITY) != 0;
+        result.Quality     = result.HasQuality ? abi.quality : -1;
+        result.HasSockets  = (abi.flags & PSDK_ITEM_HAS_SOCKETS) != 0;
+        result.SocketCount = abi.socket_count;
+        result.GemLevel    = abi.gem_level;
+        result.Socketed    = std::move(socketed);
+        return result;
+    }
+
+    bool HasSkillGems() const {
+        return HasItemDetails() &&
+               m_host->size_bytes >= offsetof(HostAbi, enumerate_skill_gems) + sizeof(m_host->enumerate_skill_gems) &&
+               m_host->enumerate_skill_gems;
+    }
+
+    // The character's skill gems with their supports (see SkillGemList); not the skills that gear grants
+    // (ReadItemGrantedSkills). It reads every gem and every support: once a second at most, better from a thread of your
+    // own, and never keep an Entity.
+    SkillGemList ReadSkillGems() const {
+        SkillGemList result;
+        if (!HasSkillGems()) return result;
+        result.Supported = true;
+        std::vector<SkillGem> gems;
+        result.Status = m_host->enumerate_skill_gems(
+            [](const SkillGemAbi* g, void* ud) -> int32_t {
+                if (!g) return 1;
+                SkillGem gem;
+                gem.Entity      = g->gem_entity;
+                gem.Path        = g->path ? g->path : "";
+                gem.Name        = g->name ? g->name : "";
+                gem.Level       = g->level;
+                gem.Quality     = g->quality;
+                gem.SocketCount = g->socket_count;
+                gem.Ascendancy  = g->place == PSDK_GEM_PLACE_ASCENDANCY;
+                gem.Slot        = g->slot;
+                static_cast<std::vector<SkillGem>*>(ud)->push_back(std::move(gem));
+                return 1;
+            }, &gems);
+        if (result.Status < 0) return result;
+        for (SkillGem& gem : gems) {
+            if (gem.SocketCount == 0) continue;
+            // Depth 2: the supports, and those of a skill gem that stands among them.
+            const int status = ReadGemSockets(gem, ReadItemDetails(gem.Entity), 2);
+            if (status == 1) continue;
+            result.Status = status;   // the gem changed since it was listed
+            return result;
+        }
+        result.Gems = std::move(gems);
+        return result;
+    }
+
 private:
+    // `details`: what was just read of `gem`. Fills gem.Sockets, `depth` levels of them; 1, or the Status of the read that
+    // failed.
+    int ReadGemSockets(GemInfo& gem, const ItemDetails& details, int depth) const {
+        if (details.Status != 1) return details.Status;
+        gem.SocketCount = details.SocketCount;
+        if (depth == 0) return 1;
+        for (const SocketedItem& socketed : details.Socketed) {
+            const ItemDetails read = ReadItemDetails(socketed.Entity);
+            GemInfo inner;
+            inner.Entity  = socketed.Entity;
+            inner.Path    = socketed.Path;
+            inner.Name    = socketed.Name;
+            inner.Level   = read.GemLevel == 0 ? -1 : read.GemLevel;
+            inner.Quality = read.Quality;
+            inner.Socket  = socketed.Socket;
+            const int status = ReadGemSockets(inner, read, depth - 1);
+            if (status != 1) return status;
+            gem.Sockets.push_back(std::move(inner));
+        }
+        return 1;
+    }
+
     // The NUL-terminated text in buf (at most size - 1 bytes when no NUL is found).
     static std::string TextBeforeNul(const char* buf, size_t size) {
         size_t n = 0;
@@ -2797,6 +3097,58 @@ public:
                                                        maxDepth, visibleOnly ? 1 : 0, out.data(), maxResults);
         out.resize(found > 0 ? static_cast<size_t>(found < maxResults ? found : maxResults) : 0u);
         return out;
+    }
+
+    // Desktop 438+: the tooltip the game shows now.
+
+    // Supported == false on a host older than this call. Status: 1 a tooltip is up (Shown); 0 none is; -1
+    // unreadable (also the value on an older host); -2 the host cannot read game memory now.
+    struct GameTooltip {
+        bool        Supported = false;
+        int         Status = -1;
+        bool        Shown = false;
+        TooltipKind Kind = TooltipKind::Other;
+        uintptr_t   Element = 0;          // the UI element under the mouse, or with the controller's focus on it
+        uintptr_t   TooltipElement = 0;   // the tooltip's own element; 0 when not known
+        uintptr_t   ItemEntity = 0;       // Item: read it now (ReadItemMods, ...), never keep it
+        int         PassiveId = -1;       // Passive: PassiveSkills.dat graph id (Path of Building's node id)
+        std::string PassiveName;          // Passive: PassiveSkills.dat Id ("strength12"; "Atlas..." on the atlas tree)
+        ScreenRect  Rect;                 // the tooltip's box; ok false when not known
+        ScreenRect  ElementRect;          // the box of Element
+        bool        ControllerUi = false;
+    };
+
+    bool HasGameTooltip() const {
+        return m_host && m_host->size_bytes >= offsetof(HostAbi, get_game_tooltip) +
+                   sizeof(m_host->get_game_tooltip) && m_host->get_game_tooltip;
+    }
+
+    // The tooltip the game shows for the mouse or for the controller's focus, read from the game on each call:
+    // cheap enough for once per frame. In the first frames of a hover Rect can still be the box of the hover
+    // before, and on an element's first hover ever it is not known: check Rect.ok, take it anew in every frame
+    // and never keep it. What the tooltip belongs to is right at once.
+    GameTooltip ReadGameTooltip() const {
+        GameTooltip result;
+        if (!HasGameTooltip()) return result;
+        result.Supported = true;
+        GameTooltipAbi abi{};
+        abi.size_bytes = static_cast<uint32_t>(sizeof(abi));
+        result.Status = m_host->get_game_tooltip(&abi);
+        if (result.Status != 1) return result;
+        result.Shown          = true;
+        result.Kind           = abi.kind == PSDK_TOOLTIP_ITEM ? TooltipKind::Item
+                              : abi.kind == PSDK_TOOLTIP_PASSIVE ? TooltipKind::Passive : TooltipKind::Other;
+        result.Element        = abi.owner_element;
+        result.TooltipElement = abi.tooltip_element;
+        result.ItemEntity     = abi.item_entity;
+        result.PassiveId      = abi.passive_id;
+        abi.passive_name[sizeof(abi.passive_name) - 1] = '\0';
+        result.PassiveName    = abi.passive_name;
+        result.Rect           = { abi.x, abi.y, abi.w, abi.h, (abi.flags & PSDK_TOOLTIP_HAS_RECT) != 0 };
+        result.ElementRect    = { abi.owner_x, abi.owner_y, abi.owner_w, abi.owner_h,
+                                  (abi.flags & PSDK_TOOLTIP_HAS_OWNER_RECT) != 0 };
+        result.ControllerUi   = (abi.flags & PSDK_TOOLTIP_CONTROLLER_UI) != 0;
+        return result;
     }
 };
 
@@ -3239,7 +3591,7 @@ enum class GamepadOutputStatus : int32_t {
 struct GamepadState {
     GamepadOutputStatus Status = GamepadOutputStatus::Unsupported;
     int  Port = -1;            // XInput index (0-3); -1 for native controllers or unavailable output. Use Ready().
-    int  ControllerUi = -1;    // 1 the game shows its controller UI, 0 mouse / keyboard UI, -1 unknown
+    int  ControllerUi = -1;    // 1 the game shows its controller UI, 0 mouse / keyboard UI, -1 not in game or not known yet
     bool Requested = false;    // this plugin holds RequestOutput(true)
     bool Ready() const { return Status == GamepadOutputStatus::Ready; }
 };
@@ -3304,6 +3656,421 @@ public:
         state.ControllerUi = abi.controller_ui;
         state.Requested    = abi.requested != 0;
         return state;
+    }
+};
+
+// What the exchange functions answer (PSDK_EXCHANGE_*, plus Unsupported). Everything but Ok changed nothing.
+enum class ExchangeResult : int32_t {
+    Ok            = PSDK_EXCHANGE_OK,
+    BadArgument   = PSDK_EXCHANGE_BAD_ARGUMENT,
+    NotEnabled    = PSDK_EXCHANGE_NOT_ENABLED,
+    NoPermission  = PSDK_EXCHANGE_NO_PERMISSION,    // the user's switch in your plugin's tab is off
+    NoTrade       = PSDK_EXCHANGE_NO_TRADE,         // his key has no trade
+    NoPacketTrade = PSDK_EXCHANGE_NO_PACKET_TRADE,
+    NoServer      = PSDK_EXCHANGE_NO_SERVER,
+    SwitchedOff   = PSDK_EXCHANGE_SWITCHED_OFF,
+    NotReady      = PSDK_EXCHANGE_NOT_READY,
+    HeldByUser    = PSDK_EXCHANGE_HELD_BY_USER,     // he pressed Stop: wait for him, do not ask in a loop
+    NoSession     = PSDK_EXCHANGE_NO_SESSION,
+    SafetyStop    = PSDK_EXCHANGE_SAFETY_STOP,
+    GoldStop      = PSDK_EXCHANGE_GOLD_STOP,
+    Lobby         = PSDK_EXCHANGE_LOBBY,
+    TooSoon       = PSDK_EXCHANGE_TOO_SOON,
+    NoRule        = PSDK_EXCHANGE_NO_RULE,
+    RuleNotFound  = PSDK_EXCHANGE_RULE_NOT_FOUND,
+    RuleCount     = PSDK_EXCHANGE_RULE_COUNT,
+    RuleKind      = PSDK_EXCHANGE_RULE_KIND,
+    RuleItem      = PSDK_EXCHANGE_RULE_ITEM,
+    RuleAmount    = PSDK_EXCHANGE_RULE_AMOUNT,
+    RuleTotal     = PSDK_EXCHANGE_RULE_TOTAL,
+    RulePrice     = PSDK_EXCHANGE_RULE_PRICE,
+    PairHeld      = PSDK_EXCHANGE_PAIR_HELD,        // the game's refusals, or an order he ended (closed, or collected before the program saw how it ended): wait for tomorrow or for him
+    Failed        = PSDK_EXCHANGE_FAILED,
+    Unsupported   = -100,                           // a host older than desktop 430
+};
+
+// An English sentence for your log or a tooltip.
+inline const char* Describe(ExchangeResult result) {
+    switch (result) {
+        case ExchangeResult::Ok:            return "Done.";
+        case ExchangeResult::BadArgument:   return "The plugin asked for something the program does not know.";
+        case ExchangeResult::NotEnabled:    return "The plugin is turned off.";
+        case ExchangeResult::NoPermission:  return "The plugin may not trade. Allow it in its tab under Plugins.";
+        case ExchangeResult::NoTrade:       return "The key has no trade.";
+        case ExchangeResult::NoPacketTrade: return "The scan method is Packages and the key has no packet trade.";
+        case ExchangeResult::NoServer:      return "The licence cannot be confirmed right now. If this lasts, the plugin is turned off and its rules end.";
+        case ExchangeResult::SwitchedOff:   return "The Currency Exchange is switched off for now.";
+        case ExchangeResult::NotReady:      return "The Currency Exchange is not ready: its settings are not read yet or cannot be read.";
+        case ExchangeResult::HeldByUser:    return "You pressed Stop on the Currency Exchange page. Start the exchange there yourself, or allow the plugin again in its tab.";
+        case ExchangeResult::NoSession:     return "No account is signed in for Packages mode.";
+        case ExchangeResult::SafetyStop:    return "A trade safety stop stands.";
+        case ExchangeResult::GoldStop:      return "The gold is below the trade minimum.";
+        case ExchangeResult::Lobby:         return "The game is in the lobby.";
+        case ExchangeResult::TooSoon:       return "It is too soon after the last run, or after a refused order of these two items. Try again in a few minutes.";
+        case ExchangeResult::NoRule:        return "The plugin has no rule that is switched on.";
+        case ExchangeResult::RuleNotFound:  return "The plugin has no such rule.";
+        case ExchangeResult::RuleCount:     return "There is no room for another rule.";
+        case ExchangeResult::RuleKind:      return "A plugin's rule buys or sells, and keeps doing the one it began with.";
+        case ExchangeResult::RuleItem:      return "The exchange does not list this item, or the rule trades another one.";
+        case ExchangeResult::RuleAmount:    return "An order takes 1 to 999999 units.";
+        case ExchangeResult::RuleTotal:     return "A rule needs a total of 1 to 999999999 units.";
+        case ExchangeResult::RulePrice:     return "The price is out of range, or no order of this size can say it.";
+        case ExchangeResult::PairHeld:      return "The game refused orders of these two items, or one was closed or collected by you or by another program. A refusal ends tomorrow; both end when you start the exchange yourself or allow the plugin again.";
+        case ExchangeResult::Failed:        return "The program could not do it.";
+        case ExchangeResult::Unsupported:   return "This needs POE2Fixer 430 or newer.";
+    }
+    return "";
+}
+
+// English words for PSDK_EXCHANGE_RULE_* and PSDK_EXCHANGE_WHY_*, "" for a number of a newer host.
+inline const char* ExchangeStateText(int32_t state) {
+    switch (state) {
+        case PSDK_EXCHANGE_RULE_OFF:             return "switched off";
+        case PSDK_EXCHANGE_RULE_IDLE:            return "no run works on it";
+        case PSDK_EXCHANGE_RULE_WORKING:         return "about to place an order";
+        case PSDK_EXCHANGE_RULE_LISTED:          return "its order is open";
+        case PSDK_EXCHANGE_RULE_COLLECTING:      return "all traded, the last order waits to be collected";
+        case PSDK_EXCHANGE_RULE_WAITING:         return "waiting";
+        case PSDK_EXCHANGE_RULE_PAUSED:          return "refused by the game, paused until tomorrow";
+        case PSDK_EXCHANGE_RULE_CLOSED_BY_HAND:  return "its order was closed or collected by hand";
+        case PSDK_EXCHANGE_RULE_ELSEWHERE:       return "its order is open on another account or in another league";
+        case PSDK_EXCHANGE_RULE_DONE:            return "done";
+        case PSDK_EXCHANGE_RULE_REMOVED:         return "removed";
+        case PSDK_EXCHANGE_RULE_REMOVED_BY_USER: return "removed by the user";
+        case PSDK_EXCHANGE_RULE_NO_ROOM:         return "ended: the user's own rules needed its place";
+        case PSDK_EXCHANGE_RULE_WITHDRAWN:       return "ended: the permission was taken back";
+        case PSDK_EXCHANGE_RULE_PLUGIN_OFF:      return "ended: the plugin was turned off";
+    }
+    return "";
+}
+inline const char* ExchangeReasonText(int32_t reason) {
+    switch (reason) {
+        case PSDK_EXCHANGE_WHY_NOT_READY:      return "the session or the game is not ready";
+        case PSDK_EXCHANGE_WHY_PURCHASE:       return "a purchase goes first";
+        case PSDK_EXCHANGE_WHY_NOTHING_DUE:    return "nothing to do now";
+        case PSDK_EXCHANGE_WHY_NO_SLOTS:       return "every order slot is taken";
+        case PSDK_EXCHANGE_WHY_GOLD_RESERVE:   return "the gold is at the reserve";
+        case PSDK_EXCHANGE_WHY_GOLD_DAILY:     return "the day's gold limit is reached";
+        case PSDK_EXCHANGE_WHY_UNITS:          return "its daily limit or its total leaves no room for another order";
+        case PSDK_EXCHANGE_WHY_NO_FEE:         return "the game gave no fee";
+        case PSDK_EXCHANGE_WHY_NO_MARKET:      return "nobody offers this pair";
+        case PSDK_EXCHANGE_WHY_CROSS_GUARD:    return "the price is too far from the market";
+        case PSDK_EXCHANGE_WHY_PROTECTED:      return "what it pays with is in a protected cell";
+        case PSDK_EXCHANGE_WHY_RATIO:          return "no order can say this price for this amount";
+        case PSDK_EXCHANGE_WHY_NO_ROOM:        return "no free cell in the backpack";
+        case PSDK_EXCHANGE_WHY_STASH_FULL:     return "the stash is full";
+        case PSDK_EXCHANGE_WHY_NEXT_TRY:       return "the last try failed, the next one comes";
+        case PSDK_EXCHANGE_WHY_PAUSED:         return "paused until tomorrow";
+        case PSDK_EXCHANGE_WHY_NO_NPC:         return "no exchange NPC in the hideout";
+        case PSDK_EXCHANGE_WHY_NOT_IN_HIDEOUT: return "the character is not in the hideout";
+        case PSDK_EXCHANGE_WHY_BUSY:           return "a step is under way";
+        case PSDK_EXCHANGE_WHY_FEE_OVERFLOW:   return "the fee is more than the game can take";
+        case PSDK_EXCHANGE_WHY_UNPROVEN_ORDER: return "an open order may be its own";
+        case PSDK_EXCHANGE_WHY_CLOSED_BY_HAND: return "its order was closed or collected by hand";
+        case PSDK_EXCHANGE_WHY_FILL_UNKNOWN:   return "nobody saw what its order traded";
+        case PSDK_EXCHANGE_WHY_FLIP_AMOUNT:    return "the sale would ask too much for so few units";
+        case PSDK_EXCHANGE_WHY_NOT_COLLECTED:  return "what it sells is still in an order";
+        case PSDK_EXCHANGE_WHY_WINDOW_ENDING:  return "its schedule ends in minutes";
+    }
+    return "";
+}
+
+enum class ExchangeKind : int32_t { Sell = PSDK_EXCHANGE_SELL, Buy = PSDK_EXCHANGE_BUY, Flip = PSDK_EXCHANGE_FLIP };
+
+// A rule of your own. Prices are ForItem per 1 Item, percents are of the market's best competing price; six decimal
+// places count.
+struct ExchangeRuleRequest {
+    ExchangeKind Kind = ExchangeKind::Buy;   // Buy or Sell
+    uint32_t Item = 0;                       // ExchangeService::FindItem
+    uint32_t ForItem = 0;                    // what it is paid with, or sold for
+    uint32_t Amount = 1;                     // units of Item in one order
+    uint64_t Total = 0;                      // REQUIRED: units in all, then the rule is done
+    bool     AtMarket = true;                // Percent and the bounds, else Price
+    double   Price = 0.0;
+    double   Percent = 0.0;                  // +2.0: 2% above the market
+    double   MinPrice = 0.0;                 // 0 = no bound. Set MaxPrice for a Buy and MinPrice for a Sell: the
+    double   MaxPrice = 0.0;                 //   market can move while nobody looks
+    bool     Enabled = true;
+};
+
+struct ExchangeRule {
+    uint32_t Id = 0;
+    bool     Own = false;                    // yours; otherwise a rule of the user's
+    ExchangeKind Kind = ExchangeKind::Buy;
+    bool     Enabled = false;
+    int32_t  State = PSDK_EXCHANGE_RULE_IDLE;     // PSDK_EXCHANGE_RULE_*
+    int32_t  Reason = PSDK_EXCHANGE_WHY_NONE;     // PSDK_EXCHANGE_WHY_*
+    int32_t  GameCode = 0;
+    uint32_t Item = 0, ForItem = 0;
+    std::string ItemName, ForItemName;       // English, as Prices.LookupPrice takes them
+    std::string Name;                        // the user's name for a rule of his
+    uint32_t Amount = 0;
+    bool     AtMarket = false;
+    double   Price = 0.0, Percent = 0.0, MinPrice = 0.0, MaxPrice = 0.0;
+    uint64_t Total = 0;                      // 0: a rule of the user's
+    uint64_t Counted = 0;                    // traded, or asked by its open order: Total - Counted is left
+    uint64_t Traded = 0;
+    uint64_t UnitsToday = 0;
+    uint32_t LimitPerDay = 0;
+    bool Ended() const { return State >= PSDK_EXCHANGE_RULE_DONE; }
+
+    static ExchangeRule FromAbi(const ExchangeRuleAbi& a) {
+        ExchangeRule r;
+        r.Id = a.rule_id;
+        r.Own = a.owner == PSDK_EXCHANGE_OWNER_OWN;
+        r.Kind = static_cast<ExchangeKind>(a.kind);
+        r.Enabled = a.enabled != 0;
+        r.State = a.state;
+        r.Reason = a.reason;
+        r.GameCode = a.game_code;
+        r.Item = a.item;
+        r.ForItem = a.for_item;
+        if (a.item_name) r.ItemName = a.item_name;
+        if (a.for_item_name) r.ForItemName = a.for_item_name;
+        if (a.name) r.Name = a.name;
+        r.Amount = a.amount;
+        r.AtMarket = a.price_mode == PSDK_EXCHANGE_PRICE_MARKET;
+        r.Price = static_cast<double>(a.price_micro) / 1e6;
+        r.Percent = static_cast<double>(a.percent_micro) / 1e6;
+        r.MinPrice = static_cast<double>(a.min_micro) / 1e6;
+        r.MaxPrice = static_cast<double>(a.max_micro) / 1e6;
+        r.Total = a.total;
+        r.Counted = a.counted;
+        r.Traded = a.traded;
+        r.UnitsToday = a.units_today;
+        r.LimitPerDay = a.limit_per_day;
+        return r;
+    }
+};
+
+struct ExchangeOrder {
+    uint32_t Id = 0;                         // for this session; PlacedAt and the items name an order for good
+    uint64_t PlacedAt = 0;                   // unix seconds
+    uint32_t Selling = 0, Buying = 0;
+    std::string SellingName, BuyingName;     // English
+    uint32_t SellingTotal = 0, SellingLeft = 0;
+    uint32_t BuyingTotal = 0, BuyingReceived = 0;
+    uint32_t RatioBuying = 0, RatioSelling = 0;     // the order's price
+    uint32_t MarketBuying = 0, MarketSelling = 0;   // the market's with it; 0 : 0 for none
+    uint64_t Gold = 0;
+    int32_t  State = PSDK_EXCHANGE_ORDER_OPEN;      // PSDK_EXCHANGE_ORDER_*
+    int32_t  Owner = PSDK_EXCHANGE_OWNER_BY_HAND;   // PSDK_EXCHANGE_OWNER_*
+    uint32_t RuleId = 0;
+    bool     InLeague = true;
+
+    static ExchangeOrder FromAbi(const ExchangeOrderAbi& a) {
+        ExchangeOrder o;
+        o.Id = a.order_id;
+        o.PlacedAt = a.placed_at;
+        o.Selling = a.selling;
+        o.Buying = a.buying;
+        if (a.selling_name) o.SellingName = a.selling_name;
+        if (a.buying_name) o.BuyingName = a.buying_name;
+        o.SellingTotal = a.selling_total;
+        o.SellingLeft = a.selling_left;
+        o.BuyingTotal = a.buying_total;
+        o.BuyingReceived = a.buying_received;
+        o.RatioBuying = a.ratio_buying;
+        o.RatioSelling = a.ratio_selling;
+        o.MarketBuying = a.market_buying;
+        o.MarketSelling = a.market_selling;
+        o.Gold = a.gold;
+        o.State = a.state;
+        o.Owner = a.owner;
+        o.RuleId = a.rule_id;
+        o.InLeague = a.in_league != 0;
+        return o;
+    }
+};
+
+struct ExchangeStatus {
+    ExchangeResult Available = ExchangeResult::Unsupported;   // Ok, or why nothing can be read
+    ExchangeResult CanStart  = ExchangeResult::Unsupported;   // what Start() would answer now
+    bool Permission = false;      // the user allows your plugin to trade; only he can change it
+    bool HeldByUser = false;
+    bool OwnRun = false;          // you asked for a run and it still stands
+    int  OwnRules = 0, MaxOwnRules = 0;
+    int32_t RunState  = PSDK_EXCHANGE_RUN_STOPPED;   // PSDK_EXCHANGE_RUN_*
+    int32_t StartedBy = PSDK_EXCHANGE_BY_NOBODY;     // PSDK_EXCHANGE_BY_*
+    int32_t LastStop  = PSDK_EXCHANGE_STOP_NONE;     // PSDK_EXCHANGE_STOP_*
+    int32_t Reason    = PSDK_EXCHANGE_WHY_NONE;      // PSDK_EXCHANGE_WHY_*
+    bool PackagesMode = false;
+    bool OrdersKnown = false;
+    int  Slots = 0, SlotsFree = -1;
+    uint64_t GoldToday = 0;
+    int64_t  Gold = -1;
+    uint64_t Revision = 0;        // moves with everything the calls answer: compare it instead of the lists
+    std::string Plugins;          // the plugins that asked for the run
+    std::string StateText;        // the program's own words, in its language
+    std::string LastStopText;
+    bool Running() const { return RunState != PSDK_EXCHANGE_RUN_STOPPED; }
+};
+
+// Answer: Ok, or why the list is empty.
+struct ExchangeOrderList {
+    ExchangeResult Result = ExchangeResult::Unsupported;
+    uint64_t Revision = 0;
+    std::vector<ExchangeOrder> Orders;
+};
+struct ExchangeRuleList {
+    ExchangeResult Result = ExchangeResult::Unsupported;
+    uint64_t Revision = 0;
+    std::vector<ExchangeRule> Rules;   // the user's, then yours
+};
+
+// The program's Currency Exchange (desktop 430+), reached as ctx()->Exchange, from any thread. Reading needs a key with
+// trade. Trading also needs the user's permission for your plugin, a switch in its tab that is off until he sets it and
+// that shows once your plugin asked GetStatus(): show GetStatus().Permission in your settings and tell him where it is.
+// Never ask in a loop: Start answers why not, and GetStatus().CanStart says when it would work. Your rules live until
+// their total is traded or your plugin is turned off, which the program also does by itself while it cannot confirm the
+// licence (a longer loss of the connection). After OnEnable add only the rest: GetRule still answers for your last
+// rules, and Total - Counted is what is left. A restart of the program forgets them, so save what must outlive it. The
+// user's own options (gold reserve and daily limit, the guard against a price far from the market, protected cells while
+// trade runs, stash tabs, slots) hold for them too, and only he answers a refusal of the game or his own Close early.
+class ExchangeService {
+    const HostAbi* m_host = nullptr;
+    void*          m_plugin_token = nullptr;
+
+    // A decimal as the host counts it, or a value no field takes.
+    static int64_t Micro(double value) {
+        return value >= -1e12 && value <= 1e12 ? static_cast<int64_t>(value < 0 ? value * 1e6 - 0.5 : value * 1e6 + 0.5) : INT64_MIN;
+    }
+    static ExchangeRuleRequestAbi ToAbi(const ExchangeRuleRequest& rule) {
+        ExchangeRuleRequestAbi a{};
+        a.size_bytes = sizeof(a);
+        a.kind = static_cast<int32_t>(rule.Kind);
+        a.item = rule.Item;
+        a.for_item = rule.ForItem;
+        a.amount = rule.Amount;
+        a.enabled = rule.Enabled ? 1 : 0;
+        a.total = rule.Total;
+        a.price_mode = rule.AtMarket ? PSDK_EXCHANGE_PRICE_MARKET : PSDK_EXCHANGE_PRICE_EXACT;
+        a.price_micro = Micro(rule.Price);
+        a.percent_micro = Micro(rule.Percent);
+        a.min_micro = Micro(rule.MinPrice);
+        a.max_micro = Micro(rule.MaxPrice);
+        return a;
+    }
+    template <size_t N>
+    static std::string Text(char (&buf)[N]) {
+        buf[N - 1] = '\0';
+        return buf;
+    }
+
+public:
+    void Init(const HostAbi* host, void* token) {
+        m_host         = host;
+        m_plugin_token = token;
+    }
+
+    // The host has the exchange for plugins (all ten calls).
+    bool IsSupported() const {
+        return m_host && m_host->size_bytes >= offsetof(HostAbi, stop_exchange) + sizeof(m_host->stop_exchange) &&
+               m_host->get_exchange_status && m_host->enumerate_exchange_orders && m_host->enumerate_exchange_rules &&
+               m_host->get_exchange_rule && m_host->find_exchange_item && m_host->add_exchange_rule &&
+               m_host->update_exchange_rule && m_host->remove_exchange_rule && m_host->start_exchange && m_host->stop_exchange;
+    }
+
+    ExchangeStatus GetStatus() const {
+        ExchangeStatus s;
+        if (!IsSupported()) return s;
+        ExchangeStatusAbi a{};
+        a.size_bytes = sizeof(a);
+        s.Available = static_cast<ExchangeResult>(m_host->get_exchange_status(m_plugin_token, &a));
+        s.CanStart = static_cast<ExchangeResult>(a.can_start != 0 ? a.can_start : PSDK_EXCHANGE_FAILED);
+        s.Permission = a.permission != 0;
+        s.HeldByUser = a.held_by_user != 0;
+        s.OwnRun = a.own_run != 0;
+        s.OwnRules = a.own_rules;
+        s.MaxOwnRules = a.max_own_rules;
+        if (s.Available != ExchangeResult::Ok) return s;
+        s.RunState = a.run_state;
+        s.StartedBy = a.started_by;
+        s.LastStop = a.last_stop;
+        s.Reason = a.reason;
+        s.PackagesMode = a.packages_mode != 0;
+        s.OrdersKnown = a.orders_known != 0;
+        s.Slots = a.slots;
+        s.SlotsFree = a.slots_free;
+        s.GoldToday = a.gold_today;
+        s.Gold = a.gold;
+        s.Revision = a.revision;
+        s.Plugins = Text(a.plugins);
+        s.StateText = Text(a.state_text);
+        s.LastStopText = Text(a.last_stop_text);
+        return s;
+    }
+
+    // The account's orders as the game listed them last, by hand and of other rules too.
+    ExchangeOrderList GetOrders() const {
+        ExchangeOrderList list;
+        if (!IsSupported()) return list;
+        const int32_t rc = m_host->enumerate_exchange_orders(m_plugin_token,
+            [](const ExchangeOrderAbi* o, void* ud) -> int32_t {
+                if (o) static_cast<std::vector<ExchangeOrder>*>(ud)->push_back(ExchangeOrder::FromAbi(*o));
+                return 1;
+            }, &list.Orders, &list.Revision);
+        list.Result = rc < 0 ? static_cast<ExchangeResult>(rc) : ExchangeResult::Ok;
+        return list;
+    }
+
+    // The user's rules and yours, with what each one does now. Never another plugin's.
+    ExchangeRuleList GetRules() const {
+        ExchangeRuleList list;
+        if (!IsSupported()) return list;
+        const int32_t rc = m_host->enumerate_exchange_rules(m_plugin_token,
+            [](const ExchangeRuleAbi* r, void* ud) -> int32_t {
+                if (r) static_cast<std::vector<ExchangeRule>*>(ud)->push_back(ExchangeRule::FromAbi(*r));
+                return 1;
+            }, &list.Rules, &list.Revision);
+        list.Result = rc < 0 ? static_cast<ExchangeResult>(rc) : ExchangeResult::Ok;
+        return list;
+    }
+
+    // One of your rules, also after it ended (your last 16): State says how, Traded how far it came.
+    ExchangeResult GetRule(uint32_t ruleId, ExchangeRule& out) const {
+        if (!IsSupported()) return ExchangeResult::Unsupported;
+        ExchangeRuleAbi a{};
+        a.size_bytes = sizeof(a);
+        const auto result = static_cast<ExchangeResult>(m_host->get_exchange_rule(m_plugin_token, ruleId, &a));
+        if (result == ExchangeResult::Ok) out = ExchangeRule::FromAbi(a);
+        return result;
+    }
+
+    // The item's number by its metadata path (the best way: the path of an item you read) or by its name, English or as
+    // the game shows it. 0 when the exchange does not list it.
+    uint32_t FindItem(const std::string& pathOrName) const {
+        uint32_t hash = 0;
+        return IsSupported() && m_host->find_exchange_item(pathOrName.c_str(), &hash) == PSDK_EXCHANGE_OK ? hash : 0;
+    }
+
+    // Adds a rule of your own; its id into *ruleId on Ok. It works in every run of the user's, and in yours.
+    ExchangeResult AddRule(const ExchangeRuleRequest& rule, uint32_t* ruleId = nullptr) const {
+        if (ruleId) *ruleId = 0;
+        if (!IsSupported()) return ExchangeResult::Unsupported;
+        const ExchangeRuleRequestAbi a = ToAbi(rule);
+        uint32_t id = 0;
+        const auto result = static_cast<ExchangeResult>(m_host->add_exchange_rule(m_plugin_token, &a, &id));
+        if (ruleId) *ruleId = id;
+        return result;
+    }
+    // Price, amount, total and the switch: another item or the other direction is another rule.
+    ExchangeResult UpdateRule(uint32_t ruleId, const ExchangeRuleRequest& rule) const {
+        if (!IsSupported()) return ExchangeResult::Unsupported;
+        const ExchangeRuleRequestAbi a = ToAbi(rule);
+        return static_cast<ExchangeResult>(m_host->update_exchange_rule(m_plugin_token, ruleId, &a));
+    }
+    ExchangeResult RemoveRule(uint32_t ruleId) const {
+        return IsSupported() ? static_cast<ExchangeResult>(m_host->remove_exchange_rule(m_plugin_token, ruleId)) : ExchangeResult::Unsupported;
+    }
+
+    // Asks for a run. Ok when one is on or about to begin, or the reason why not. It never signs an account in.
+    ExchangeResult Start() const {
+        return IsSupported() ? static_cast<ExchangeResult>(m_host->start_exchange(m_plugin_token)) : ExchangeResult::Unsupported;
+    }
+    // You want no run any more. The user's own run goes on, with your rules in it: remove or switch them off to stop them.
+    ExchangeResult Stop() const {
+        return IsSupported() ? static_cast<ExchangeResult>(m_host->stop_exchange(m_plugin_token)) : ExchangeResult::Unsupported;
     }
 };
 
@@ -3487,6 +4254,18 @@ struct PriceStatus { bool loaded=false; int totalItems=0;
                      float divineInChaos=0, exaltedInChaos=0;
                      int catsOk=0, catsPending=0, catsFailed=0; };
 
+// Where the prices come from. Unknown: an older host, or a source this header does not know.
+enum class PriceSource : int32_t {
+    Unknown   = PSDK_PRICE_SOURCE_UNKNOWN,
+    PoeNinja  = PSDK_PRICE_SOURCE_POE_NINJA,
+    Poe2Scout = PSDK_PRICE_SOURCE_POE2SCOUT,
+};
+// The source's own name, the same in every language; "" for Unknown.
+inline const char* PriceSourceName(PriceSource source) {
+    return source == PriceSource::PoeNinja ? "poe.ninja" : source == PriceSource::Poe2Scout ? "poe2scout" : "";
+}
+struct PriceOrigin { PriceSource source=PriceSource::Unknown; std::string league; };
+
 class PricesService {
     const PricesServiceAbi* m_abi = nullptr;
     const HostAbi*          m_host = nullptr;
@@ -3548,6 +4327,28 @@ public:
             if (name[0]) r.iconPath = IconPath(name);
         }
         return r;
+    }
+
+    // The host tells the league and the source of its prices (desktop 429+).
+    bool HasOrigin() const {
+        return m_host && m_host->size_bytes >= offsetof(HostAbi, get_prices_origin) + sizeof(m_host->get_prices_origin) &&
+               m_host->get_prices_origin;
+    }
+
+    // The league and the source of the loaded prices; while nothing is loaded, the selected ones. The
+    // source can differ from the selected one: when that site does not answer, the other one's prices are
+    // loaded. league is the exact name the source gives it ("HC Conquerors of Wraeclast"), "" while none
+    // is known. Unknown and "" on an older host. Ask again when GetRevision() changes, not on every frame.
+    PriceOrigin GetOrigin() const {
+        PriceOrigin origin;
+        if (!HasOrigin()) return origin;
+        char league[256] = {};
+        const int32_t source = m_host->get_prices_origin(league, static_cast<int32_t>(sizeof(league)));
+        league[sizeof(league) - 1] = '\0';
+        origin.league = league;
+        if (source == PSDK_PRICE_SOURCE_POE_NINJA || source == PSDK_PRICE_SOURCE_POE2SCOUT)
+            origin.source = static_cast<PriceSource>(source);
+        return origin;
     }
 
     uint64_t GetRevision() const {
@@ -3685,7 +4486,7 @@ struct AtlasNode {
     uint32_t    marker   = 0;       // Record detail: Rite line-map type up to PoE2 0.5; 0 on every node since 1.0
     uint32_t    flags    = 0;       // Record detail: raw type / icon byte, no progress flags (use mapState)
     int         biome    = 0;       // UiState detail: EndGameMapBiomes _rid
-    int         mapState = 0;       // UiState detail: & 3 = 0 unavailable, 1 available, 2 / 3 completed (2 available)
+    int         mapState = 0;       // UiState detail: & 3 = 0 closed, 1 open, 2 failed (entered, not completed), 3 completed
     std::string name;               // Name detail: display name ("" unresolved)
 };
 
@@ -3999,6 +4800,7 @@ struct Context {
     SekhemaService    Sekhema;
     GamepadService    Gamepad;      // desktop 366+: Gamepad.IsSupported()
     LanguageService   Lang;         // desktop 371+: Lang.IsSupported(); English on an older host
+    ExchangeService   Exchange;     // desktop 430+: Exchange.IsSupported()
     void* ImGuiContext = nullptr;
     void* D3DDevice    = nullptr;
 };
@@ -4121,6 +4923,7 @@ inline void PluginSDK_AttachHost(PluginSDK::Plugin* p,
     p->m_ctx.Sekhema   .Init(&abi->sekhema,    abi);
     p->m_ctx.Gamepad   .Init(abi, p);
     p->m_ctx.Lang      .Init(abi);
+    p->m_ctx.Exchange  .Init(abi, p);
     p->m_ctx.ImGuiContext = abi->imgui_context;
     p->m_ctx.D3DDevice    = abi->d3d_device;
     // The plugin's lang/ folder and the host's UI language (PluginI18n.h): English until the

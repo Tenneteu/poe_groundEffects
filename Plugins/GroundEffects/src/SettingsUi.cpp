@@ -342,6 +342,15 @@ void DrawSectionDiagnostics(PanelContext& pc, PanelResult& out) {
         if (PluginUi::SubtleButton(clearLabel)) scanner.ClearDiscovery();
         Tip(I18n::Tr("diag_clear_list_tip"));
 
+        out.changed |= PluginUi::Check("Record what freezes me", "ge_freezes", &s.recordFreezes,
+            "Writes a file to the plugin's dumps folder each time you are frozen: your debuffs and what is around you at "
+            "that moment. It is used to find the name of the effect, so that it can be marked. The files stay on this PC, "
+            "only the newest 30 are kept.");
+        if (pc.recorder.WriteFailed())
+            PluginUi::Hint("The last recording could not be written.");
+        else if (pc.recorder.Written() > 0)
+            PluginUi::Hint(("Freezes recorded: " + std::to_string(pc.recorder.Written()) + ", last file " + pc.recorder.LastFile()).c_str());
+
         ImGui::Spacing();
         DrawDiscoveryTable(scanner, s, out);
         PluginUi::EndDiagnostics();

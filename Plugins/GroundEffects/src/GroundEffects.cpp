@@ -18,6 +18,7 @@
 #include "../../../POEFixer/imgui/imgui_internal.h"   // ImTextInitClassifiers
 
 #include "AtomicFile.h"
+#include "FreezeRecorder.h"
 #include "Overlay.h"
 #include "Scanner.h"
 #include "PanelVisibility.h"
@@ -32,7 +33,7 @@
 POEFIXER_PLUGIN_INFO(
     "poe_groundEffects",
     "Ground Effects (AHB)",
-    "1.0.9",
+    "1.1.0",
     "1k4ru5g3, POEFixer",
     "Draws coloured circles on dangerous ground effects (shocked, chilled, ignited ground, caustic clouds and your own rules) at their real size.")
 
@@ -48,12 +49,17 @@ public:
         BindImGui();
         LoadSettings();
         m_Scanner.Reset();
+        m_Scanner.SetPassObserver([this](const PluginSDK::Context& c, const std::vector<PluginSDK::Entity>& entities, float x,
+                                         float y, Scanner::Clock::time_point now) {
+            if (m_Settings.recordFreezes) m_Recorder.Observe(c, entities, x, y, now);
+        });
         m_OverlayStats = OverlayStats{};
         m_Enabled = true;
     }
 
     void OnDisable() override {
         SaveSettings();
+        m_Recorder.Stop(*ctx());
         m_Scanner.FlushDiscoveryLog();
         m_Scanner.SetDiscoveryLog(false, {});
         m_Scanner.SetDiscovery(false);
@@ -70,11 +76,15 @@ public:
         const PluginSDK::Context& c = *ctx();
         if (!c.Game.IsAttached() || !c.Game.IsInGame()) {
             m_Scanner.Reset();   // cheap when already empty; area data never survives a loading screen
+            m_Recorder.Stop(c);
             m_OverlayStats = OverlayStats{};
             return;
         }
         // Keep scanning while hidden so the circles are current the moment they show again.
-        m_Scanner.Tick(c, m_Settings, std::chrono::steady_clock::now());
+        const auto now = std::chrono::steady_clock::now();
+        m_Scanner.Tick(c, m_Settings, now);
+        const std::filesystem::path dir = m_Settings.recordFreezes ? DirectoryPath() : std::filesystem::path();
+        m_Recorder.Tick(c, m_Settings.recordFreezes, dir.empty() ? dir : dir / L"dumps", now);
 
         const bool hidden = (m_Settings.onlyWhenForeground && !c.Game.IsForeground()) ||
                             (m_Settings.hideWhenMenuVisible && c.Game.IsMenuVisible()) ||
@@ -89,7 +99,7 @@ public:
     void DrawSettings() override {
         if (!BindImGui()) return;
         RetryBlockedLoad();
-        PanelContext pc{ m_Settings, m_Scanner, m_OverlayStats, m_DiscoveryLogFile, HostCompatible() };
+        PanelContext pc{ m_Settings, m_Scanner, m_OverlayStats, m_DiscoveryLogFile, HostCompatible(), m_Recorder };
         PanelResult result;
         DrawSettingsPanel(pc, result);
         if (result.rulesChanged) m_Scanner.OnRulesChanged();
@@ -231,6 +241,7 @@ private:
 
     Settings     m_Settings = DefaultSettings();
     Scanner      m_Scanner;
+    FreezeRecorder m_Recorder;
     OverlayStats m_OverlayStats;
     std::filesystem::path m_DiscoveryLogFile;
     std::string  m_LastSaved;

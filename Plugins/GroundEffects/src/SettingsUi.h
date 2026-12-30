@@ -1,6 +1,7 @@
 // The Ground Effects tab in the host's Plugins window.
 #pragma once
 
+#include "FreezeRecorder.h"
 #include "Overlay.h"
 #include "Scanner.h"
 #include "Settings.h"
@@ -20,6 +21,7 @@ struct PanelContext {
     const OverlayStats&          overlay;
     const std::filesystem::path& discoveryLogFile;
     bool                         hostCompatible;
+    const FreezeRecorder&        recorder;
 };
 
 void DrawSettingsPanel(PanelContext& pc, PanelResult& out);

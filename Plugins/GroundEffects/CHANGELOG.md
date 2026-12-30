@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0 (AHB fork)
+
+- When something freezes you, the plugin writes a file about it to its dumps folder: your debuffs and what is around you. This is to find the name of the bubbles that freeze you despite "Cannot be Frozen", so that a later version can mark them. They are not marked yet.
+- You can turn this off with "Record what freezes me" under Diagnostics. The files stay on your PC.
+- Built with the plugin SDK headers of POEFixer 438, as the original Ground Effects 1.0.9.
+
 ## 1.0.9 (AHB fork)
 
 - Takes over the changes of the original Ground Effects 1.0.8, listed below.

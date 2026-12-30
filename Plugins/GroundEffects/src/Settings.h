@@ -56,6 +56,9 @@ struct Settings {
     int  maxMarkers = 80;
     bool usePathPrefilter = true;     // skip entities whose path is not a ground effect
 
+    // Diagnostics
+    bool recordFreezes = true;        // write a file when something freezes the player (FreezeRecorder.h)
+
     std::vector<Rule> rules;
 
     void Clamp();

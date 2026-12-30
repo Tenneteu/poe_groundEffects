@@ -178,6 +178,7 @@ bool ParseJson(const std::string& text, Settings& out) {
     ReadInt(j, "scanBudgetMs", s.scanBudgetMs);
     ReadInt(j, "maxMarkers", s.maxMarkers);
     ReadBool(j, "usePathPrefilter", s.usePathPrefilter);
+    ReadBool(j, "recordFreezes", s.recordFreezes);
 
     auto rules = j.find("rules");
     if (rules != j.end() && rules->is_array()) {
@@ -268,6 +269,7 @@ std::string ToJson(const Settings& s) {
     j["scanBudgetMs"] = s.scanBudgetMs;
     j["maxMarkers"] = s.maxMarkers;
     j["usePathPrefilter"] = s.usePathPrefilter;
+    j["recordFreezes"] = s.recordFreezes;
     json rules = json::array();
     for (const Rule& r : s.rules) {
         rules.push_back({

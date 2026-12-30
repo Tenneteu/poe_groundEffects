@@ -89,6 +89,7 @@
     <ClCompile Include="src\GroundEffects.cpp" />
     <ClCompile Include="src\Settings.cpp" />
     <ClCompile Include="src\Scanner.cpp" />
+    <ClCompile Include="src\FreezeRecorder.cpp" />
     <ClCompile Include="src\Overlay.cpp" />
     <ClCompile Include="src\SettingsUi.cpp" />
     <ClCompile Include="..\..\POEFixer\imgui\imgui.cpp">
@@ -113,6 +114,7 @@
     <ClInclude Include="src\TextMatch.h" />
     <ClInclude Include="src\Settings.h" />
     <ClInclude Include="src\Scanner.h" />
+    <ClInclude Include="src\FreezeRecorder.h" />
     <ClInclude Include="src\Overlay.h" />
     <ClInclude Include="src\SettingsUi.h" />
     <ClInclude Include="src\Text.h" />

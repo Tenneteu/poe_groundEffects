@@ -188,6 +188,7 @@ void Scanner::BeginPass(const PluginSDK::Context& ctx, const Settings& s, Clock:
     m_PassPlayerX = snap.Player.WorldX;
     m_PassPlayerY = snap.Player.WorldY;
     m_Pending = std::move(snap.Entities);
+    if (m_Observer) m_Observer(ctx, m_Pending, m_PassPlayerX, m_PassPlayerY, now);
     m_Cursor = 0;
     m_Active = true;
     ++m_Pass;

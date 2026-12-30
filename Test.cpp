@@ -1,15 +1,77 @@
+#ifndef NOMINMAX
 #define NOMINMAX
+#endif
 #include "Plugins/GroundEffects/src/Settings.h"
 #include "Plugins/GroundEffects/src/PanelVisibility.h"
+#include "Plugins/GroundEffects/src/FreezeRecorder.h"
+#include "Plugins/GroundEffects/src/AtomicFile.h"
 #include <cassert>
 #include <filesystem>
 #include <string>
 using namespace GroundEffects;
+
+// A small stand-in for the program: a player and two entities, one of them a ground effect.
+namespace mock {
+const char* buff="";
+uint32_t scan=0; int useless=0;
+void fill(uint32_t id,EntityInfoAbi* e,ComponentAddressesAbi* c) {
+    *e={}; *c={};
+    e->id=id; e->address=0x1000*id; e->is_valid=1;
+    e->world_x=id==1?0.0f:id==2?120.0f:9000.0f;
+    e->entity_type=id==1?PSDK_ENTITY_TYPE_PLAYER:PSDK_ENTITY_TYPE_RENDERABLE;
+    e->path_addr=reinterpret_cast<uintptr_t>(id==2?L"Metadata/Effects/ground_effects/VisibleServerGroundEffect":L"Metadata/Other");
+    e->player_name_addr=reinterpret_cast<uintptr_t>(L"SecretName");
+    if(id==1) c->buffs=1;
+}
+HostAbi host() {
+    HostAbi h{};
+    h.size_bytes=sizeof(h);
+    h.memory.read_string=[](uintptr_t a,char* b,size_t n)->size_t { auto s=reinterpret_cast<const char*>(a); size_t k=strlen(s)+1; if(k<=n) memcpy(b,s,k); return k; };
+    h.memory.read_wstring=[](uintptr_t a,wchar_t* b,size_t n)->size_t { auto s=reinterpret_cast<const wchar_t*>(a); size_t k=wcslen(s)+1; if(k<=n) memcpy(b,s,k*2); return k; };
+    h.entities.get_player=[](EntityInfoAbi* e,ComponentAddressesAbi* c) { fill(1,e,c); };
+    h.entities.find_by_id=[](uint32_t id,EntityInfoAbi* e,ComponentAddressesAbi* c)->int32_t { fill(id,e,c); return 1; };
+    h.entities.enumerate=[](auto cb,void* u) { for(uint32_t i=1;i<=3;i++) { EntityInfoAbi e; ComponentAddressesAbi c; fill(i,&e,&c); if(!cb(&e,&c,u)) break; } };
+    h.components.enumerate_buffs=[](uintptr_t,auto cb,void* u) { if(!*buff) return; BuffAbi b{}; b.time_left=1; b.source_entity_id=3; b.name_addr=reinterpret_cast<uintptr_t>(buff); cb(&b,u); };
+    h.read_ground_effect=[](uintptr_t a,GroundEffectAbi* g)->int32_t { if(a!=0x2000) return 0; *g={}; g->valid=1; g->radius=190; g->type_id_addr=reinterpret_cast<uintptr_t>(L"TestBubble"); return 1; };
+    h.overlay.set_include_sleeping_entities=[](void*,int32_t on) { useless=on; };
+    h.set_entity_scan_flags=[](void*,uint32_t f) { scan=f; };
+    return h;
+}
+}
+
+void testRecorder(const std::filesystem::path& dir) {
+    assert(IsFreezeDebuff("Sanctum_frozen") && IsFreezeDebuff("frozen") && IsFreezeDebuff("time_stop_debuff"));
+    assert(!IsFreezeDebuff("was_just_frozen") && !IsFreezeDebuff("have_been_frozen_recently") && !IsFreezeDebuff("chilled"));
+    HostAbi h=mock::host();
+    PluginSDK::Context c;
+    c.Entities.Init(&h.entities,&h); c.Components.Init(&h.components,&h); c.Overlay.Init(&h.overlay,&h,&h);
+    using namespace std::chrono_literals;
+    FreezeRecorder r;
+    auto t=FreezeRecorder::Clock::now();
+    auto run=[&](std::chrono::milliseconds span,bool on=true) { for(auto end=t+span;t<end;t+=10ms) r.Tick(c,on,dir/"dumps",t); };
+    std::vector<PluginSDK::Entity> seen;
+    c.Entities.Enumerate([&](const PluginSDK::Entity& e) { seen.push_back(e); return true; });
+    r.Observe(c,seen,0,0,t);
+    run(1s); assert(!r.Written() && !mock::scan);                       // not frozen: nothing
+    mock::buff="Sanctum_frozen";
+    run(500ms); assert(!r.Written() && mock::scan && mock::useless);    // still looking, with the wider lists
+    run(5s); assert(r.Written()==1 && !mock::scan && !mock::useless);   // one file for one freeze
+    std::string text;
+    assert(AtomicFile::ReadAll(dir/"dumps"/r.LastFile(),text));
+    auto j=nlohmann::json::parse(text);
+    assert(j["debuff"]=="Sanctum_frozen" && j["source"]["id"]==3 && j["lists"].size()==4);
+    assert(j["lists"][0]["entities"].size()==1 && j["lists"][3]["entities"][0]["ground"]["type"]=="TestBubble");   // the far one is left out
+    assert(j["before"].size()==2 && j["before"].dump().find("TestBubble")!=std::string::npos);
+    assert(text.find("SecretName")==std::string::npos);
+    mock::buff=""; run(100ms); mock::buff="Sanctum_frozen"; run(100ms);
+    r.Stop(c); assert(r.Written()==2 && !mock::scan);                   // leaving the map keeps what there is
+    mock::buff=""; run(4s); mock::buff="frozen"; run(4s,false); assert(r.Written()==2 && !mock::scan);   // switched off
+}
 int main() {
     Settings s=DefaultSettings(), loaded;
-    assert(s.followHealthBars && !HideForPanels(true));
-    s.followHealthBars=false;
-    assert(ParseJson(ToJson(s),loaded) && !loaded.followHealthBars);
+    assert(s.followHealthBars && s.recordFreezes && !HideForPanels(true));
+    s.followHealthBars=s.recordFreezes=false;
+    assert(ParseJson(ToJson(s),loaded) && !loaded.followHealthBars && !loaded.recordFreezes);
     wchar_t name[96];
     swprintf_s(name,L"Local\\Tenneteu.AHB.HidePanels.v1.%lu",GetCurrentProcessId());
     for(int i=0;i<10;i++) {
@@ -35,5 +97,6 @@ int main() {
     assert(!Save(dir,ToJson(DefaultSettings()),&error) && error!=0);
     CloseHandle(held);
     assert(Load(dir,loaded)==LoadSource::Json && ToJson(loaded)==ToJson(s));
+    testRecorder(dir);
     std::filesystem::remove_all(dir);
 }
