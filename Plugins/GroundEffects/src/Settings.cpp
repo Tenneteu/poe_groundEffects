@@ -36,6 +36,18 @@ Rule MakeRule(const char* label, const char* match, Color4 c) {
     return r;
 }
 
+Rule FreezeBubbleRule() {
+    return MakeRule(kFreezeBubbleLabel, "TimeTrap", Color4{ 0.80f, 0.30f, 1.00f, 0.70f });
+}
+
+// Settings from before 1.2.0 (version 1) get the rule once; deleting it afterwards lasts.
+void AddFreezeBubbleRule(std::vector<Rule>& rules) {
+    if (rules.size() >= Limits::kMaxRules) return;
+    for (const Rule& r : rules)
+        if (GroundText::ToLower(r.match).find("timetrap") != std::string::npos) return;
+    rules.push_back(FreezeBubbleRule());
+}
+
 // JSON field readers: a key with the wrong type is ignored.
 bool ReadBool(const json& j, const char* key, bool& v) {
     auto it = j.find(key);
@@ -149,6 +161,7 @@ std::vector<Rule> DefaultRules() {
         MakeRule(kChilledGroundLabel, "ChilledGround", Color4{ 0.35f, 0.80f, 1.00f, 0.34f }),
         MakeRule(kIgnitedGroundLabel, "IgnitedGround", Color4{ 1.00f, 0.22f, 0.08f, 0.40f }),
         MakeRule(kCausticCloudLabel,  "CausticCloud",  Color4{ 0.35f, 1.00f, 0.20f, 0.34f }),
+        FreezeBubbleRule(),
     };
 }
 
@@ -193,6 +206,9 @@ bool ParseJson(const std::string& text, Settings& out) {
             s.rules.push_back(std::move(r));
             if (s.rules.size() >= Limits::kMaxRules) break;
         }
+        int version = 1;
+        ReadInt(j, "version", version);
+        if (version < 2) AddFreezeBubbleRule(s.rules);
     }
     s.Clamp();
     out = std::move(s);
@@ -245,7 +261,10 @@ bool ParseLegacyIni(const std::string& text, Settings& out) {
         if (const std::string* c = Find(kv, prefix + "Color")) IniColor(*c, r.color);
         if (!IsLegacyExplosionRule(r)) rules.push_back(std::move(r));
     }
-    if (!rules.empty()) s.rules = std::move(rules);
+    if (!rules.empty()) {
+        AddFreezeBubbleRule(rules);
+        s.rules = std::move(rules);
+    }
     s.Clamp();
     out = std::move(s);
     return true;
@@ -253,7 +272,7 @@ bool ParseLegacyIni(const std::string& text, Settings& out) {
 
 std::string ToJson(const Settings& s) {
     json j;
-    j["version"] = 1;
+    j["version"] = 2;
     j["onlyHostile"] = s.onlyHostile;
     j["skipTownHideout"] = s.skipTownHideout;
     j["onlyWhenForeground"] = s.onlyWhenForeground;

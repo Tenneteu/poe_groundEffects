@@ -4,6 +4,7 @@
 #include "Plugins/GroundEffects/src/Settings.h"
 #include "Plugins/GroundEffects/src/PanelVisibility.h"
 #include "Plugins/GroundEffects/src/FreezeRecorder.h"
+#include "Plugins/GroundEffects/src/Scanner.h"
 #include "Plugins/GroundEffects/src/AtomicFile.h"
 #include <cassert>
 #include <filesystem>
@@ -37,6 +38,26 @@ HostAbi host() {
     h.set_entity_scan_flags=[](void*,uint32_t f) { scan=f; };
     return h;
 }
+}
+
+// A bubble is marked with the default settings (hostile only, fast path filter), other objects are not.
+void testBubble() {
+    HostAbi h=mock::host();
+    h.game.get_snapshot=[](SnapshotAbi* s) { *s={}; s->is_attached=1; s->game_state=PSDK_GAME_STATE_IN_GAME; };
+    h.entities.enumerate=[](auto cb,void* u) {
+        const wchar_t* paths[]={L"Metadata/Monsters/EssenceModDaemons/EssenceModSpeed1/SpeedEssenceTimeTrap",
+                                L"Metadata/Monsters/EssenceModDaemons/EssenceModFire1/FireEssenceModSolarOrb"};
+        for(uint32_t i=0;i<2;i++) { EntityInfoAbi e; ComponentAddressesAbi c; mock::fill(2+i,&e,&c); e.world_x=50; e.path_addr=reinterpret_cast<uintptr_t>(paths[i]); cb(&e,&c,u); }
+    };
+    h.read_ground_effect=[](uintptr_t,GroundEffectAbi*)->int32_t { return 0; };
+    PluginSDK::Context c;
+    c.Game.Init(&h.game,&h); c.Components.Init(&h.components,&h);
+    Settings s=DefaultSettings();
+    Scanner scan;
+    scan.Tick(c,s,Scanner::Clock::now());
+    assert(scan.Markers().size()==1);
+    const Marker& m=scan.Markers()[0];
+    assert(m.entityId==2 && m.radius>112 && m.typeId=="SpeedEssenceTimeTrap" && s.rules[static_cast<size_t>(m.rule)].label==kFreezeBubbleLabel);
 }
 
 void testRecorder(const std::filesystem::path& dir) {
@@ -81,6 +102,13 @@ int main() {
         assert(!HideForPanels(true));
     }
 
+    // Settings of an older version get the rule for the freeze bubbles once, and a deleted one stays deleted.
+    assert(ParseJson(R"({"version":1,"rules":[{"label":"Mine","match":"X"}]})",loaded) && loaded.rules.size()==2 && loaded.rules[1].match=="TimeTrap");
+    loaded.rules.pop_back();
+    Settings again;
+    assert(ParseJson(ToJson(loaded),again) && again.rules.size()==1);
+    assert(ParseJson(R"({"version":1,"rules":[{"label":"Mine","match":"SpeedEssenceTimeTrap"}]})",again) && again.rules.size()==1);
+
     // Settings survive a save and a load, and an existing file is replaced.
     const auto dir=std::filesystem::temp_directory_path()/(L"poe_groundEffects_test_"+std::to_wstring(GetCurrentProcessId()));
     assert(Load(dir,loaded)==LoadSource::Defaults && loaded.followHealthBars);
@@ -98,5 +126,6 @@ int main() {
     CloseHandle(held);
     assert(Load(dir,loaded)==LoadSource::Json && ToJson(loaded)==ToJson(s));
     testRecorder(dir);
+    testBubble();
     std::filesystem::remove_all(dir);
 }

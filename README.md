@@ -1,4 +1,4 @@
-# Ground Effects (AHB) v1.1.0
+# Ground Effects (AHB) v1.2.0
 
 Fork of [POEFixer/GroundEffects v1.0.9](https://github.com/POEFixer/GroundEffects) by 1k4ru5g3 and POEFixer.
 
@@ -51,8 +51,8 @@ and press **+** on its row: a rule for its type id is added at the bottom of the
 ### Effect rules
 Each rule has an on/off switch, a colour (its transparency is the fill strength), a name and a match text. The
 match text is searched, not case-sensitive, in the effect's type id, visuals and metadata path, for example
-`ShockedGround`, `ChilledGround`, `IgnitedGround`, `CausticCloud`. Rules are tried from the top and the first
-enabled match wins; use the arrows to reorder them. **Restore default rules** brings back the four defaults.
+`ShockedGround`, `ChilledGround`, `IgnitedGround`, `CausticCloud`, `TimeTrap` (freeze bubbles). Rules are tried from the top and the first
+enabled match wins; use the arrows to reorder them. **Restore default rules** brings back the five defaults.
 
 ### Performance
 - **Look for new effects every**: how often new effects are picked up (circles already shown move every frame).

@@ -86,6 +86,7 @@ private:
         uintptr_t   address = 0;
         uint32_t    pass = 0;            // last pass that saw this entity
         bool        pathLooksRight = false;   // its path is one ground effects use
+        bool        freezeBubble = false;     // not a ground effect, but marked like one
         bool        readDue = true;      // not read yet, or a component was not readable: read it next pass
         bool        groundEffect = false;
         bool        positionedValid = false;

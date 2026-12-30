@@ -70,6 +70,7 @@ inline constexpr const char* kShockedGroundLabel = "Shocked Ground";
 inline constexpr const char* kChilledGroundLabel = "Chilled Ground";
 inline constexpr const char* kIgnitedGroundLabel = "Ignited Ground";
 inline constexpr const char* kCausticCloudLabel = "Caustic Cloud";
+inline constexpr const char* kFreezeBubbleLabel = "Freeze Bubble";
 
 std::vector<Rule> DefaultRules();
 Settings DefaultSettings();

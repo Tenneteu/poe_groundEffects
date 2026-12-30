@@ -54,4 +54,11 @@ inline bool LooksLikeGroundEffectPath(std::wstring_view path) {
            ContainsWideNoCase(path, L"groundeffect");
 }
 
+// The bubbles that freeze whoever is in them ("Cannot be Frozen" does not help), e.g. those of the
+// Essence of Alacrity: Metadata/Monsters/EssenceModDaemons/EssenceModSpeed1/SpeedEssenceTimeTrap.
+// They are objects of their own, without a ground effect's data.
+inline bool IsFreezeBubblePath(std::wstring_view path) {
+    return ContainsWideNoCase(path, L"timetrap");
+}
+
 } // namespace GroundText

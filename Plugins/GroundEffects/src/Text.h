@@ -37,6 +37,7 @@ inline constexpr DefaultRuleName kDefaultRuleNames[] = {
     { kChilledGroundLabel, I18n::Key("rule_chilled_ground") },
     { kIgnitedGroundLabel, I18n::Key("rule_ignited_ground") },
     { kCausticCloudLabel, I18n::Key("rule_caustic_cloud") },
+    { kFreezeBubbleLabel, I18n::Key("rule_freeze_bubble") },
 };
 
 // A rule's name as shown: a default rule's stored English name in the program language while

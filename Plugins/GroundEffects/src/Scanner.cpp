@@ -15,6 +15,9 @@ namespace GroundEffects {
 namespace {
 
 constexpr float  kFallbackRadius = 40.0f;
+// The game tells no radius for the freeze bubbles. Estimated from recorded freezes (FreezeRecorder.h):
+// the nearest bubble's centre was up to 113 units from the frozen player.
+constexpr float  kFreezeBubbleRadius = 115.0f;
 constexpr float  kMinRadius = 4.0f;
 constexpr float  kMaxRadius = 500.0f;
 constexpr size_t kMaxDiscoveryRows = 200;
@@ -201,6 +204,17 @@ void Scanner::BeginPass(const PluginSDK::Context& ctx, const Settings& s, Clock:
 
 void Scanner::ReadKnown(const PluginSDK::Context& ctx, const PluginSDK::Entity& e, Known& k) {
     k.readDue = false;
+    if (k.freezeBubble) {
+        k.groundEffect = true;
+        k.path = WideToUtf8(e.Path);
+        k.typeId = k.path.substr(k.path.find_last_of('/') + 1);
+        k.radius = kFreezeBubbleRadius;
+        // Only monsters lay them, and they carry no side of their own.
+        k.positionedValid = true;
+        k.friendly = false;
+        k.searchLower = GroundText::ToLower(k.path);
+        return;
+    }
     const PluginSDK::GroundEffect ge = ctx.Components.ReadGroundEffect(e.Address);
     ++m_PassReads;
     ++k.readAttempts;
@@ -252,7 +266,8 @@ void Scanner::Process(const PluginSDK::Context& ctx, const Settings& s, const Pl
     if (!inserted && k.address != e.Address) k = Known{};     // the id now names another entity
     if (k.address == 0) {
         k.address = e.Address;
-        k.pathLooksRight = GroundText::LooksLikeGroundEffectPath(e.Path);
+        k.freezeBubble = GroundText::IsFreezeBubblePath(e.Path);
+        k.pathLooksRight = k.freezeBubble || GroundText::LooksLikeGroundEffectPath(e.Path);
     }
     k.pass = m_Pass;
     if (s.usePathPrefilter && !k.pathLooksRight) return;   // not a ground effect: never read

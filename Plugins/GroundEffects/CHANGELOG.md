@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0 (AHB fork)
+
+- Marks the bubbles that freeze you despite "Cannot be Frozen", with a violet circle. They come from monsters and bosses with the Essence of Alacrity. The rule "Freeze Bubble" is added to your existing rules once.
+- The game does not tell the size of the bubbles, so their circle is an estimate from two recorded freezes.
+
 ## 1.1.0 (AHB fork)
 
 - When something freezes you, the plugin writes a file about it to its dumps folder: your debuffs and what is around you. This is to find the name of the bubbles that freeze you despite "Cannot be Frozen", so that a later version can mark them. They are not marked yet.
